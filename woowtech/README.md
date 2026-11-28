@@ -1121,6 +1121,8 @@ macOS 主題測試的小型視窗以最小化取得背景狀態，避免 accesso
 
 重驗時先確認待驗分支已推送，再以 `gh workflow run -R WOOWTECH/woowtech-smart settings-desktop-verify.yml --ref <branch> -f platform=all -f brand=all` 與 `gh workflow run -R WOOWTECH/woowtech-smart settings-android-emulator.yml --ref <branch> -f platform=all -f brand=all` 啟動。單平台可選 `macos`／`windows` 或 `ios`／`android`，單品牌可選 `woowtech`／`apporo`。核對 run 的 commit 與 artifact 內的來源，再看每個 matrix job 的結果；編譯成功、可下載 APK 或 simulator app 都不代表操作驗證通過。桌面候選包只在打包後 smoke 通過才上傳；手機編譯成功即保留包供診斷，須另看 Maestro 結果。相機實掃、真正 relay／推播、舊版資料升級、正式簽章和商店安裝仍是獨立驗收項目。
 
+2026-11-29 owner 同意（手機線，選項 A）：實機開發版 `native-android-arm64-dev.yml` 加 `firebase` 選項，從 repo secrets 拿 debug 版 Firebase 設定（`WOOWTECH_FIREBASE_ANDROID_DEBUG`、`WOOWTECH_FIREBASE_IOS_DEBUG`，內容是 `packages/app/.secrets/` 兩個 debug 檔的 base64，只含 io.woowtech.smart.debug），建出收得到真推播的 App；Apporo 的檔還沒放，選 apporo 會直接失敗。repo 是公開的，任何登入 GitHub 的人都能下載 artifact，所以這種 App 只上傳用 `woowtech/keys/device-build-recipient.crt` 加密的檔（CMS、RSA-OAEP＋AES-256），私鑰只在 woowtechmacbook 的 `~/.local/share/woowtech-smart/keys/`。解開：`openssl cms -decrypt -binary -inform DER -in <檔>.cms -inkey <私鑰> -out <檔>`（OpenSSL 3）。這是 `workflows.test.mjs` 手動驗證不讀 secrets 的唯一例外，守門要求讀 secrets 的步驟只在 `inputs.firebase` 時跑、加密後才上傳、只上傳 `.cms` 和收據。換測試的 Mac 就重產金鑰、換掉這個憑證。
+
 2026-11-14 owner 授權 Pi Agent 共用 eSigner 簽章：新增 `pi-agent-signing.yml`，只有 `workflow_call`，由 Desktop Release 的手動 `platform=pi-agent`、`publish=false` 呼叫。它不會因 push／PR 自動簽章，不發佈 release；使用方式見 `docs/release.md` 的 Pi Agent Windows signing。一般 CI 的 Ubuntu 限制照舊。
 
 - owner 的決定：只跑 CI 的測試，只用 Ubuntu；Windows 不在 v1；不部署、不發佈。Playwright 的瀏覽器測試只在有人手動觸發並勾選時跑（它有已知的失敗，K-54）。
