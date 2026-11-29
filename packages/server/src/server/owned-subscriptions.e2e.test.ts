@@ -1,5 +1,6 @@
 import { MockLoadTestAgentClient } from "./agent/providers/mock-load-test-agent.js";
 import { createPaseoApi } from "@getpaseo/client";
+import { BRAND_IDENTITY } from "@getpaseo/protocol/brand-match";
 import type { AgentManager } from "./agent/agent-manager.js";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -50,6 +51,8 @@ class SubscriptionPeer {
     socket.send(
       JSON.stringify({
         type: "hello",
+        // woowtech smart: this build's brand; a daemon treats a client that names none as woowtech's.
+        brand: BRAND_IDENTITY.id,
         clientType: "browser",
         clientId,
         protocolVersion: 1,
@@ -1469,6 +1472,8 @@ test("Hub bootstrap sends its server ID before the producer's synchronous snapsh
     socket.send(
       JSON.stringify({
         type: "hello",
+        // woowtech smart: this build's brand; a daemon treats a client that names none as woowtech's.
+        brand: BRAND_IDENTITY.id,
         clientId: "local-hub",
         clientType: "hub",
         protocolVersion: 1,

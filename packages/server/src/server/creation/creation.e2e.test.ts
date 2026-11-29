@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import type { z } from "zod";
 import { BUILTIN_PROVIDER_IDS } from "@getpaseo/protocol/provider-manifest";
+import { BRAND_IDENTITY } from "@getpaseo/protocol/brand-match";
 import { WebSocket } from "ws";
 import { SessionInboundMessageSchema, WSOutboundMessageSchema } from "@getpaseo/protocol/messages";
 import { randomUUID } from "node:crypto";
@@ -157,6 +158,8 @@ async function connectCreationPeer(port: number) {
   socket.send(
     JSON.stringify({
       type: "hello",
+      // woowtech smart: this build's brand; a daemon treats a client that names none as woowtech's.
+      brand: BRAND_IDENTITY.id,
       clientType: "browser",
       clientId: randomUUID(),
       protocolVersion: 1,
