@@ -556,6 +556,62 @@ describe("woowtech push subscription", () => {
     expect(client.revoked).toEqual([]);
   });
 
+  it("registers each new value of the notification settings once, however often the settings cache reports it", async () => {
+    // The app settings query reports one change several times: the update, then each screen that
+    // reads the settings. A POCO registered 8 times for one switch (2026-11-29).
+    const phone = createPhone();
+    const client = new FakeDaemonClient(FILTERING_DAEMON);
+    const { startSubscription } = createWoowtechPushSubscriptions(phone.dependencies);
+    const report = (times: number, next: NotificationPreferences) => {
+      for (let time = 0; time < times; time += 1) phone.changeSettings(next);
+    };
+
+    startSubscription({ client, serverId: SERVER_ID });
+    client.connect();
+    await settle();
+    report(8, FINISHED_OFF);
+    await settleTurns(4);
+    // Back on, then off again: a value the daemon had before still moves the registration.
+    report(8, DEFAULT_NOTIFICATION_PREFERENCES);
+    await settleTurns(4);
+    report(8, FINISHED_OFF);
+    await settleTurns(4);
+
+    expect(client.registeredPreferences).toEqual([
+      DEFAULT_NOTIFICATION_PREFERENCES,
+      FINISHED_OFF,
+      DEFAULT_NOTIFICATION_PREFERENCES,
+      FINISHED_OFF,
+    ]);
+  });
+
+  it("sends the settings changed while the daemon was away when it reconnects, and later changes too", async () => {
+    const phone = createPhone();
+    const client = new FakeDaemonClient(FILTERING_DAEMON);
+    const { startSubscription } = createWoowtechPushSubscriptions(phone.dependencies);
+
+    startSubscription({ client, serverId: SERVER_ID });
+    client.connect();
+    await settle();
+    client.disconnect();
+    phone.changeSettings(FINISHED_OFF);
+    phone.changeSettings(FINISHED_OFF);
+    await settle();
+    client.connect();
+    await settle();
+    phone.changeSettings(DEFAULT_NOTIFICATION_PREFERENCES);
+    await settle();
+    phone.changeSettings(FINISHED_OFF);
+    await settle();
+
+    expect(client.registeredPreferences).toEqual([
+      DEFAULT_NOTIFICATION_PREFERENCES,
+      FINISHED_OFF,
+      DEFAULT_NOTIFICATION_PREFERENCES,
+      FINISHED_OFF,
+    ]);
+  });
+
   it("revokes the cached string and forgets it when notifications are not allowed", async () => {
     const phone = createPhone({ permission: false });
     phone.storage.set(CACHE_KEY, `wsp1:zh-TW:${FCM_TOKEN}`);
