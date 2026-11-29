@@ -1,3 +1,4 @@
+import { BRAND_IDENTITY } from "@getpaseo/protocol/brand-match";
 import { describe, expect, test } from "vitest";
 import { DaemonClient, type DaemonTransport } from "./daemon-client.js";
 
@@ -53,6 +54,8 @@ function createFakeTransport(features: Record<string, boolean | undefined>): {
               type: "status",
               payload: {
                 status: "server_info",
+                // woowtech smart: this build's brand; a daemon that names none is woowtech's.
+                brand: BRAND_IDENTITY,
                 serverId: "srv_test",
                 version: "0.17.6",
                 features,

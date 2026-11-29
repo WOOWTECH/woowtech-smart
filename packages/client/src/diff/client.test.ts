@@ -1,3 +1,4 @@
+import { BRAND_IDENTITY } from "@getpaseo/protocol/brand-match";
 import { expect, test } from "vitest";
 import { DaemonClient, type DaemonTransport } from "../daemon-client.js";
 import {
@@ -61,6 +62,8 @@ function socket() {
         type: "status",
         payload: {
           status: "server_info",
+          // woowtech smart: this build's brand; a daemon that names none is woowtech's.
+          brand: BRAND_IDENTITY,
           serverId: "srv_test",
           hostname: null,
           version: null,

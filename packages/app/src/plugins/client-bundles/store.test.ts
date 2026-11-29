@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { DaemonClient } from "@getpaseo/client/internal/daemon-client";
+import { BRAND_IDENTITY } from "@getpaseo/protocol/brand-match";
 import { expect, test } from "vitest";
 import { createPluginClientBundleStore, type PluginBundleFiles } from "./store";
 
@@ -155,6 +156,8 @@ test.each(["valid", "corrupt", "missing"])(
             type: "status",
             payload: {
               status: "server_info",
+              // woowtech smart: this build's brand; a daemon that names none is woowtech's.
+              brand: BRAND_IDENTITY,
               serverId: "cache-host",
               hostname: null,
               version: null,

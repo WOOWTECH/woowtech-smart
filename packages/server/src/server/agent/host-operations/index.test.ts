@@ -1,4 +1,5 @@
 import { DaemonClient } from "@getpaseo/client/internal/daemon-client";
+import { BRAND_IDENTITY } from "@getpaseo/protocol/brand-match";
 import { afterEach, expect, test } from "vitest";
 
 import { createHostResolver, type HostOperations } from "./index.js";
@@ -35,6 +36,8 @@ class OlderHostSocket {
         type: "status",
         payload: {
           status: "server_info",
+          // woowtech smart: this build's brand; a daemon that names none is woowtech's.
+          brand: BRAND_IDENTITY,
           serverId: "srv_older",
           hostname: null,
           version: null,

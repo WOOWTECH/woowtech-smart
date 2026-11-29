@@ -9460,6 +9460,8 @@ function serverInfoFrame(features: Record<string, boolean>): string {
     type: "status",
     payload: {
       status: "server_info",
+      // woowtech smart: this build's brand; a daemon that names none is woowtech's.
+      brand: BRAND_IDENTITY,
       serverId: "srv_test",
       hostname: null,
       version: null,
