@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import { BRAND_IDENTITY } from "@getpaseo/protocol/brand-match";
 import { createDaemonTestContext } from "../test-utils/index.js";
 
 function git(cwd: string, ...args: string[]): string {
@@ -420,6 +421,8 @@ async function openDiffWireProbe(port: number, cwd: string) {
   activeSocket.send(
     JSON.stringify({
       type: "hello",
+      // woowtech smart: this build's brand; a daemon treats a client that names none as woowtech's.
+      brand: BRAND_IDENTITY.id,
       clientId: "diff-wire-test",
       clientType: "browser",
       protocolVersion: 1,

@@ -8,6 +8,7 @@ import { createPaseoApi } from "@getpaseo/client";
 import { createHostClient, createHostChannelTransport } from "@getpaseo/client/node";
 import { createTestPaseoDaemon, type TestPaseoDaemon } from "../test-utils/paseo-daemon.js";
 import type { HostDirectory } from "@getpaseo/protocol/hosts";
+import { BRAND_IDENTITY } from "@getpaseo/protocol/brand-match";
 
 const cleanup: (() => Promise<unknown>)[] = [];
 
@@ -713,6 +714,8 @@ test("old capabilities fail before execution and authentication errors recover t
               type: "status",
               payload: {
                 status: "server_info",
+                // woowtech smart: this build's brand; a daemon that names none is woowtech's.
+                brand: BRAND_IDENTITY,
                 serverId: "srv_old",
                 hostname: "old",
                 version: "0.1.0",
@@ -789,6 +792,8 @@ async function updatableDestination() {
               type: "status",
               payload: {
                 status: "server_info",
+                // woowtech smart: this build's brand; a daemon that names none is woowtech's.
+                brand: BRAND_IDENTITY,
                 serverId: "srv_updated",
                 hostname: "updated",
                 version: "0.12.0",
@@ -941,6 +946,8 @@ test("a capability retry over a relay keeps the protected endpoint security it n
                   type: "status",
                   payload: {
                     status: "server_info",
+                    // woowtech smart: this build's brand; a daemon that names none is woowtech's.
+                    brand: BRAND_IDENTITY,
                     serverId: "srv_relayed",
                     hostname: "relayed",
                     version: "0.12.0",
@@ -1050,6 +1057,8 @@ test("disposing an origin during routed handshake settles acquisition and closes
               type: "status",
               payload: {
                 status: "server_info",
+                // woowtech smart: this build's brand; a daemon that names none is woowtech's.
+                brand: BRAND_IDENTITY,
                 serverId: "srv_pending",
                 hostname: "pending",
                 version: "0.12.0",

@@ -2046,6 +2046,8 @@ test("background work subscriptions list the current work again after a reconnec
       type: "status",
       payload: {
         status: "server_info",
+        // woowtech smart: this build's brand; a daemon that names none is woowtech's.
+        brand: BRAND_IDENTITY,
         serverId: "srv_sdk_test",
         hostname: null,
         version: null,
