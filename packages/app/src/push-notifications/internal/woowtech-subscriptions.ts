@@ -7,7 +7,7 @@ import {
   type NotificationPreferences,
 } from "@getpaseo/protocol/notification-preferences";
 import type * as ExpoNotifications from "expo-notifications";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import { z } from "zod";
 import { queryClient } from "@/data/query-client";
 import { APP_SETTINGS_QUERY_KEY, type AppSettings } from "@/hooks/use-settings/storage";
@@ -56,6 +56,11 @@ export interface AppLanguage {
   subscribe(listener: (language: string) => void): () => void;
 }
 
+export interface AppForeground {
+  /** Called each time the app comes back to the foreground (AppState "active"). */
+  subscribe(listener: () => void): () => void;
+}
+
 export interface NotificationPreferencesSource {
   /** The device's notification settings: the cached app settings at once, else from storage. */
   resolve(): Promise<NotificationPreferences>;
@@ -71,6 +76,7 @@ export interface WoowtechPushDependencies {
   setNotificationChannels(channels: readonly WoowtechNotificationChannel[]): Promise<void>;
   fcmTokens: FcmTokenSource;
   appLanguage: AppLanguage;
+  appForeground: AppForeground;
   notificationPreferences: NotificationPreferencesSource;
   /** Persist disabled Expo registration; iOS requires a non-null native String. */
   disableExpoServerRegistration(): Promise<void>;
@@ -144,6 +150,8 @@ export function createWoowtechPushSubscriptions(dependencies: WoowtechPushDepend
     let registeredPreferences: string | null = null;
     /** Newer settings a queued sync is on its way to send. */
     let queuedPreferences: string | null = null;
+    /** The last sync found notifications not allowed, so the daemon has no token from this app. */
+    let notAllowed = false;
     let queue: Promise<void> = Promise.resolve();
 
     async function sync(): Promise<void> {
@@ -174,6 +182,7 @@ export function createWoowtechPushSubscriptions(dependencies: WoowtechPushDepend
       askedPermission = true;
       if (!(await dependencies.notificationPermission({ mayAsk }))) {
         // Upstream only forgot the token; the daemon kept pushing to it.
+        notAllowed = true;
         await forgetCachedToken(client, key);
         return false;
       }
@@ -208,6 +217,7 @@ export function createWoowtechPushSubscriptions(dependencies: WoowtechPushDepend
     }
 
     function register(token: string, preferences: NotificationPreferences): void {
+      notAllowed = false;
       // COMPAT(pushNotificationPreferences): added in v0.18.0, remove gate after 2027-06-01.
       // An older daemon keeps its own filter; its relay pushes include an agent's error.
       if (client.getLastServerInfoMessage()?.features?.pushNotificationPreferences !== true) {
@@ -235,6 +245,11 @@ export function createWoowtechPushSubscriptions(dependencies: WoowtechPushDepend
     });
     // The relay writes in the app's language, so a new language moves the registration.
     const unsubscribeLanguage = dependencies.appLanguage.subscribe(() => scheduleSync());
+    // Notifications allowed in the system settings meanwhile: nothing else registers the token
+    // while the connection lasts, so pushes would not arrive until a reconnect.
+    const unsubscribeForeground = dependencies.appForeground.subscribe(() => {
+      if (notAllowed) scheduleSync();
+    });
     // Other app settings change too; only new notification settings move the registration. The
     // settings query reports one change several times (the update, then each screen that reads
     // it), so a new value queues one sync, which sends the settings as they are when it runs.
@@ -249,6 +264,7 @@ export function createWoowtechPushSubscriptions(dependencies: WoowtechPushDepend
       stopped = true;
       unsubscribeConnection();
       unsubscribeLanguage();
+      unsubscribeForeground();
       unsubscribePreferences();
       stopFollowingRefreshes?.();
     };
@@ -323,6 +339,14 @@ const nativeDependencies: WoowtechPushDependencies = {
     subscribe(listener) {
       i18n.on("languageChanged", listener);
       return () => i18n.off("languageChanged", listener);
+    },
+  },
+  appForeground: {
+    subscribe(listener) {
+      const subscription = AppState.addEventListener("change", (state) => {
+        if (state === "active") listener();
+      });
+      return () => subscription.remove();
     },
   },
   async disableExpoServerRegistration() {

@@ -101,6 +101,7 @@ function createPhone(options: { permission?: boolean; fcmToken?: string | null }
   let preferences: NotificationPreferences = DEFAULT_NOTIFICATION_PREFERENCES;
   const settingsListeners = new Set<(preferences: NotificationPreferences) => void>();
   const languageListeners = new Set<(language: string) => void>();
+  const foregroundListeners = new Set<() => void>();
   /** Each set of Android notification channels the app created or renamed. */
   const channelSets: (readonly WoowtechNotificationChannel[])[] = [];
   const dependencies: WoowtechPushDependencies = {
@@ -139,6 +140,12 @@ function createPhone(options: { permission?: boolean; fcmToken?: string | null }
         return () => languageListeners.delete(listener);
       },
     },
+    appForeground: {
+      subscribe: (listener) => {
+        foregroundListeners.add(listener);
+        return () => foregroundListeners.delete(listener);
+      },
+    },
     notificationPreferences: {
       resolve: async () => preferences,
       subscribe: (listener) => {
@@ -175,6 +182,11 @@ function createPhone(options: { permission?: boolean; fcmToken?: string | null }
       language = next;
       for (const listener of languageListeners) listener(next);
     },
+    /** The app comes back to the foreground, as from the system settings (AppState "active"). */
+    returnToForeground() {
+      for (const listener of foregroundListeners) listener();
+    },
+    foregroundListenerCount: () => foregroundListeners.size,
   };
 }
 
@@ -638,6 +650,53 @@ describe("woowtech push subscription", () => {
     expect(client.registeredPreferences).toEqual([DEFAULT_NOTIFICATION_PREFERENCES, FINISHED_OFF]);
   });
 
+  it("registers when the app comes back from the system settings with notifications allowed", async () => {
+    const allowed = { permission: false };
+    const phone = createPhone(allowed);
+    const client = new FakeDaemonClient(FILTERING_DAEMON);
+    const { startSubscription } = createWoowtechPushSubscriptions(phone.dependencies);
+
+    startSubscription({ client, serverId: SERVER_ID });
+    client.connect();
+    await settle();
+    // Back in the app with notifications still off: it checks again and registers nothing.
+    phone.returnToForeground();
+    await settle();
+    // Allowed in the system settings, then back in the app, still connected.
+    allowed.permission = true;
+    phone.returnToForeground();
+    await settle();
+    // Registered: the next return to the foreground checks nothing.
+    phone.returnToForeground();
+    await settle();
+
+    expect(client.registered).toEqual([`wsp1:zh-TW:${FCM_TOKEN}`]);
+    // Asked once, when the daemon connected; never on the way back.
+    expect(phone.events.filter((event) => event.startsWith("permission"))).toEqual([
+      "permission(mayAsk=true)",
+      "permission(mayAsk=false)",
+      "permission(mayAsk=false)",
+    ]);
+  });
+
+  it("does nothing when the app comes back to the foreground with the token registered", async () => {
+    const phone = createPhone();
+    const client = new FakeDaemonClient(FILTERING_DAEMON);
+    const { startSubscription } = createWoowtechPushSubscriptions(phone.dependencies);
+
+    startSubscription({ client, serverId: SERVER_ID });
+    client.connect();
+    await settle();
+    phone.returnToForeground();
+    phone.returnToForeground();
+    await settle();
+
+    expect(client.registered).toEqual([`wsp1:zh-TW:${FCM_TOKEN}`]);
+    expect(phone.events.filter((event) => event.startsWith("permission"))).toEqual([
+      "permission(mayAsk=true)",
+    ]);
+  });
+
   it("revokes the cached string and forgets it when notifications are not allowed", async () => {
     const phone = createPhone({ permission: false });
     phone.storage.set(CACHE_KEY, `wsp1:zh-TW:${FCM_TOKEN}`);
@@ -746,7 +805,7 @@ describe("woowtech push subscription", () => {
     }
   });
 
-  it("stops following the daemon, token refreshes and the language once stopped", async () => {
+  it("stops following the daemon, token refreshes, the language and the foreground once stopped", async () => {
     const phone = createPhone();
     const client = new FakeDaemonClient(WOOWTECH_DAEMON);
     const { startSubscription } = createWoowtechPushSubscriptions(phone.dependencies);
@@ -762,6 +821,7 @@ describe("woowtech push subscription", () => {
 
     expect(client.received).toEqual([`register wsp1:zh-TW:${FCM_TOKEN}`]);
     expect(phone.refreshListenerCount()).toBe(0);
+    expect(phone.foregroundListenerCount()).toBe(0);
   });
 
   it("registers nothing and follows nothing when stopped while the FCM token is on its way", async () => {
