@@ -612,6 +612,32 @@ describe("woowtech push subscription", () => {
     ]);
   });
 
+  it("sends settings changed while notifications were not allowed at their next report once they are", async () => {
+    const allowed = { permission: true };
+    const phone = createPhone(allowed);
+    const client = new FakeDaemonClient(FILTERING_DAEMON);
+    const { startSubscription } = createWoowtechPushSubscriptions(phone.dependencies);
+
+    startSubscription({ client, serverId: SERVER_ID });
+    client.connect();
+    await settle();
+    // Notifications turned off for the app in the system settings, then a setting changes.
+    allowed.permission = false;
+    phone.changeSettings(FINISHED_OFF);
+    await settle();
+    // Back on; the settings query reports the same settings again.
+    allowed.permission = true;
+    phone.changeSettings(FINISHED_OFF);
+    await settle();
+
+    expect(client.received).toEqual([
+      `register wsp1:zh-TW:${FCM_TOKEN}`,
+      `revoke wsp1:zh-TW:${FCM_TOKEN}`,
+      `register wsp1:zh-TW:${FCM_TOKEN}`,
+    ]);
+    expect(client.registeredPreferences).toEqual([DEFAULT_NOTIFICATION_PREFERENCES, FINISHED_OFF]);
+  });
+
   it("revokes the cached string and forgets it when notifications are not allowed", async () => {
     const phone = createPhone({ permission: false });
     phone.storage.set(CACHE_KEY, `wsp1:zh-TW:${FCM_TOKEN}`);
