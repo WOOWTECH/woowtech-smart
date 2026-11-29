@@ -142,6 +142,8 @@ export function createWoowtechPushSubscriptions(dependencies: WoowtechPushDepend
     let lastFcmToken: string | null = null;
     /** The settings the daemon last received, while it filters pushes by them. */
     let registeredPreferences: string | null = null;
+    /** Newer settings a queued sync is on its way to send. */
+    let queuedPreferences: string | null = null;
     let queue: Promise<void> = Promise.resolve();
 
     async function sync(): Promise<void> {
@@ -193,16 +195,23 @@ export function createWoowtechPushSubscriptions(dependencies: WoowtechPushDepend
       if (cached && cached !== token) await revokeFromDaemon(client, cached);
       const preferences = await dependencies.notificationPreferences.resolve();
       if (stopped || !client.isConnected) return;
+      register(token, preferences);
+      await dependencies.storage.setItem(key, token);
+    }
+
+    function register(token: string, preferences: NotificationPreferences): void {
       // COMPAT(pushNotificationPreferences): added in v0.18.0, remove gate after 2027-06-01.
       // An older daemon keeps its own filter; its relay pushes include an agent's error.
-      if (client.getLastServerInfoMessage()?.features?.pushNotificationPreferences === true) {
-        client.registerPushToken(token, preferences);
-        registeredPreferences = JSON.stringify(preferences);
-      } else {
+      if (client.getLastServerInfoMessage()?.features?.pushNotificationPreferences !== true) {
         client.registerPushToken(token);
         registeredPreferences = null;
+        queuedPreferences = null;
+        return;
       }
-      await dependencies.storage.setItem(key, token);
+      client.registerPushToken(token, preferences);
+      registeredPreferences = JSON.stringify(preferences);
+      // A newer change than this one has its own sync queued after this one.
+      if (queuedPreferences === registeredPreferences) queuedPreferences = null;
     }
 
     function scheduleSync(): void {
@@ -219,11 +228,15 @@ export function createWoowtechPushSubscriptions(dependencies: WoowtechPushDepend
     });
     // The relay writes in the app's language, so a new language moves the registration.
     const unsubscribeLanguage = dependencies.appLanguage.subscribe(() => scheduleSync());
-    // Other app settings change too; only new notification settings move the registration.
+    // Other app settings change too; only new notification settings move the registration. The
+    // settings query reports one change several times (the update, then each screen that reads
+    // it), so a new value queues one sync, which sends the settings as they are when it runs.
     const unsubscribePreferences = dependencies.notificationPreferences.subscribe((preferences) => {
-      if (registeredPreferences !== null && JSON.stringify(preferences) !== registeredPreferences) {
-        scheduleSync();
-      }
+      if (registeredPreferences === null) return;
+      const next = JSON.stringify(preferences);
+      if (next === (queuedPreferences ?? registeredPreferences)) return;
+      queuedPreferences = next;
+      scheduleSync();
     });
     return () => {
       stopped = true;
