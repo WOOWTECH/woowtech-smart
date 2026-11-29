@@ -44,6 +44,16 @@ const MANUAL_VERIFICATION = [
   "native-android-arm64-dev.yml",
 ];
 
+// The owner's one exception (2026-11-29): the physical device builds may read the brand's debug
+// Firebase files, client settings of the .debug app rather than credentials, so a tester can
+// check real pushes. The repository is public, so those apps are uploaded only encrypted.
+const DEVICE_BUILD_SECRETS = {
+  "native-android-arm64-dev.yml": [
+    "WOOWTECH_FIREBASE_ANDROID_DEBUG",
+    "WOOWTECH_FIREBASE_IOS_DEBUG",
+  ],
+};
+
 // Disabled in GitHub: Actions → the workflow → ··· → Disable workflow.
 const DISABLED_IN_UI = {
   "android-apk-release.yml": "builds on upstream's EAS project and uploads to a GitHub release",
@@ -83,9 +93,51 @@ test("manual artifact verification has only explicit triggers and read permissio
     const verifier = workflow(name);
     assert.deepEqual(Object.keys(verifier.on).sort(), ["workflow_call", "workflow_dispatch"]);
     assert.deepEqual(verifier.permissions, { contents: "read", actions: "read" });
-    assert.doesNotMatch(JSON.stringify(verifier), /secrets\./);
+    const allowed = DEVICE_BUILD_SECRETS[name] ?? [];
+    const read = [...JSON.stringify(verifier).matchAll(/secrets\.(\w+)/g)].map(([, key]) => key);
+    assert.deepEqual(
+      read.filter((key) => !allowed.includes(key)),
+      [],
+      `${name} reads no secrets`,
+    );
     for (const job of Object.values(verifier.jobs)) {
       assert.equal(job.permissions, undefined, "Jobs must inherit the read-only permissions");
+    }
+  }
+});
+
+test("device builds read the Firebase files only when asked and upload those apps encrypted", () => {
+  const certificate = readFileSync(
+    new URL("keys/device-build-recipient.crt", import.meta.url),
+    "utf8",
+  );
+  assert.match(certificate, /^-----BEGIN CERTIFICATE-----\n/);
+  assert.doesNotMatch(certificate, /PRIVATE KEY/);
+  for (const [id, job] of Object.entries(workflow("native-android-arm64-dev.yml").jobs)) {
+    const { steps } = job;
+    for (const step of steps.filter((item) => /secrets\./.test(JSON.stringify(item)))) {
+      assert.equal(step.if, "inputs.firebase", `${id}: ${step.name} reads a secret unasked`);
+    }
+    const encrypt = steps.findIndex((step) =>
+      /cms -encrypt[\s\S]*device-build-recipient\.crt[\s\S]*rsa_padding_mode:oaep/.test(
+        step.run ?? "",
+      ),
+    );
+    assert.ok(encrypt >= 0 && steps[encrypt].if === "inputs.firebase", `${id} encrypts its app`);
+    const uploads = steps.filter((step) => String(step.uses).startsWith("actions/upload-artifact"));
+    const encrypted = uploads.filter((upload) => upload.if !== "${{ !inputs.firebase }}");
+    assert.equal(encrypted.length, 1, `${id}: one upload in firebase mode`);
+    for (const upload of encrypted) {
+      assert.equal(upload.if, "inputs.firebase", `${id}: ${upload.name} runs in both modes`);
+      assert.ok(steps.indexOf(upload) > encrypt, `${id}: ${upload.name} uploads before encrypting`);
+      const paths = upload.with.path
+        .trim()
+        .split("\n")
+        .map((line) => line.trim());
+      assert.ok(
+        paths.every((file) => file.endsWith(".cms") || file.endsWith("/receipt.json")),
+        `${id}: ${upload.name} uploads only the encrypted app and the receipt`,
+      );
     }
   }
 });
