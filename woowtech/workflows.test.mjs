@@ -32,10 +32,27 @@ const ENABLED = ["ci.yml"];
 
 // Owner-authorized signing service, invoked only by the manual Desktop Release mode.
 // It has no push, PR or standalone dispatch trigger.
-const CALL_ONLY = ["pi-agent-signing.yml"];
+const CALL_ONLY = ["pi-agent-signing.yml", "native-parity.yml"];
 
 // Reviewed artifact verification: manual or reusable, never push/PR triggered.
-const MANUAL_VERIFICATION = ["windows-installed-verify.yml", "mobile-license-evidence.yml"];
+const MANUAL_VERIFICATION = [
+  "windows-installed-verify.yml",
+  "mobile-license-evidence.yml",
+  "settings-desktop-verify.yml",
+  "settings-android-emulator.yml",
+  "desktop-upgrade-retention.yml",
+  "native-android-arm64-dev.yml",
+];
+
+// The owner's one exception (2026-11-29): the physical device builds may read the brand's debug
+// Firebase files, client settings of the .debug app rather than credentials, so a tester can
+// check real pushes. The repository is public, so those apps are uploaded only encrypted.
+const DEVICE_BUILD_SECRETS = {
+  "native-android-arm64-dev.yml": [
+    "WOOWTECH_FIREBASE_ANDROID_DEBUG",
+    "WOOWTECH_FIREBASE_IOS_DEBUG",
+  ],
+};
 
 // Disabled in GitHub: Actions → the workflow → ··· → Disable workflow.
 const DISABLED_IN_UI = {
@@ -76,9 +93,51 @@ test("manual artifact verification has only explicit triggers and read permissio
     const verifier = workflow(name);
     assert.deepEqual(Object.keys(verifier.on).sort(), ["workflow_call", "workflow_dispatch"]);
     assert.deepEqual(verifier.permissions, { contents: "read", actions: "read" });
-    assert.doesNotMatch(JSON.stringify(verifier), /secrets\./);
+    const allowed = DEVICE_BUILD_SECRETS[name] ?? [];
+    const read = [...JSON.stringify(verifier).matchAll(/secrets\.(\w+)/g)].map(([, key]) => key);
+    assert.deepEqual(
+      read.filter((key) => !allowed.includes(key)),
+      [],
+      `${name} reads no secrets`,
+    );
     for (const job of Object.values(verifier.jobs)) {
       assert.equal(job.permissions, undefined, "Jobs must inherit the read-only permissions");
+    }
+  }
+});
+
+test("device builds read the Firebase files only when asked and upload those apps encrypted", () => {
+  const certificate = readFileSync(
+    new URL("keys/device-build-recipient.crt", import.meta.url),
+    "utf8",
+  );
+  assert.match(certificate, /^-----BEGIN CERTIFICATE-----\n/);
+  assert.doesNotMatch(certificate, /PRIVATE KEY/);
+  for (const [id, job] of Object.entries(workflow("native-android-arm64-dev.yml").jobs)) {
+    const { steps } = job;
+    for (const step of steps.filter((item) => /secrets\./.test(JSON.stringify(item)))) {
+      assert.equal(step.if, "inputs.firebase", `${id}: ${step.name} reads a secret unasked`);
+    }
+    const encrypt = steps.findIndex((step) =>
+      /cms -encrypt[\s\S]*device-build-recipient\.crt[\s\S]*rsa_padding_mode:oaep/.test(
+        step.run ?? "",
+      ),
+    );
+    assert.ok(encrypt >= 0 && steps[encrypt].if === "inputs.firebase", `${id} encrypts its app`);
+    const uploads = steps.filter((step) => String(step.uses).startsWith("actions/upload-artifact"));
+    const encrypted = uploads.filter((upload) => upload.if !== "${{ !inputs.firebase }}");
+    assert.equal(encrypted.length, 1, `${id}: one upload in firebase mode`);
+    for (const upload of encrypted) {
+      assert.equal(upload.if, "inputs.firebase", `${id}: ${upload.name} runs in both modes`);
+      assert.ok(steps.indexOf(upload) > encrypt, `${id}: ${upload.name} uploads before encrypting`);
+      const paths = upload.with.path
+        .trim()
+        .split("\n")
+        .map((line) => line.trim());
+      assert.ok(
+        paths.every((file) => file.endsWith(".cms") || file.endsWith("/receipt.json")),
+        `${id}: ${upload.name} uploads only the encrypted app and the receipt`,
+      );
     }
   }
 });
@@ -98,6 +157,50 @@ test("Pi Agent signing only runs through the explicitly selected nonpublishing m
   ]) {
     assert.ok(requiredTerms(caller.if).includes(term));
   }
+});
+
+test("native candidates require an explicit manual request and cannot publish", () => {
+  const ci = workflow("ci.yml");
+  assert.deepEqual(
+    {
+      type: ci.on.workflow_dispatch.inputs.run_native_parity.type,
+      default: ci.on.workflow_dispatch.inputs.run_native_parity.default,
+    },
+    { type: "boolean", default: false },
+  );
+  const caller = ci.jobs["native-parity"];
+  assert.equal(caller.uses, "./.github/workflows/native-parity.yml");
+  assert.deepEqual(requiredTerms(caller.if), [
+    "github.event_name == 'workflow_dispatch'",
+    "inputs.run_native_parity",
+  ]);
+  const candidates = workflow("native-parity.yml");
+  for (const condition of Object.values(ci.jobs.changes.outputs)) {
+    assert.match(
+      condition,
+      /^\$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.run_native_parity && 'false' \|\| /,
+      "Only explicit candidate runs bypass the ordinary CI contracts",
+    );
+  }
+  assert.deepEqual(Object.keys(candidates.on), ["workflow_call"]);
+  assert.deepEqual(candidates.permissions, { contents: "read", actions: "read" });
+  assert.doesNotMatch(
+    JSON.stringify(candidates),
+    /secrets\.|--publish always|eas (?:build|submit)|deploy:web/,
+  );
+  assert.deepEqual(candidates.jobs.desktop.strategy.matrix.brand, ["woowtech", "apporo"]);
+  // Intel and Apple Silicon must execute their own packaged binaries; a cross-build
+  // on Apple Silicon alone is not Intel runtime evidence.
+  assert.match(candidates.jobs.desktop.strategy.matrix.os, /macos-15-intel/);
+  assert.match(candidates.jobs.desktop.strategy.matrix.os, /macos-26/);
+  assert.doesNotMatch(candidates.jobs.desktop.strategy.matrix.os, /macos-latest/);
+  assert.ok(ci.on.workflow_dispatch.inputs.native_parity_target.options.includes("macos-intel"));
+  assert.deepEqual(candidates.jobs["mobile-export"].strategy.matrix.brand, ["woowtech", "apporo"]);
+  assert.ok(candidates.jobs.desktop.steps.some(({ run }) => run?.includes("--publish never")));
+  assert.ok(candidates.jobs.desktop.steps.some(({ run }) => run?.includes("verify-desktop")));
+  assert.ok(
+    candidates.jobs["mobile-export"].steps.some(({ run }) => run?.includes("verify-mobile")),
+  );
 });
 
 test("CI runs on every push to main, on pull requests and on demand, as upstream does", () => {
@@ -157,8 +260,8 @@ test("CI runs the Playwright shards only on a manual run that asks for them", ()
   );
   assert.deepEqual(
     ids((job) => /\b(?:github\.event_name|inputs)\b/.test(String(job.if ?? ""))),
-    playwright,
-    "Only the Playwright jobs depend on the event or the inputs; the weekly run runs the rest.",
+    ["native-parity", ...playwright],
+    "Only explicit candidate verification and Playwright depend on manual inputs.",
   );
 });
 
@@ -168,6 +271,7 @@ test("CI jobs run on Ubuntu, and on Windows only when WOOWTECH_CI_WINDOWS is tru
   const offUbuntu = [];
   for (const name of ENABLED) {
     for (const [id, job] of Object.entries(workflow(name).jobs)) {
+      if (id === "native-parity" && job.uses === "./.github/workflows/native-parity.yml") continue;
       const runner = String(job["runs-on"]);
       if (runner.startsWith("ubuntu-")) continue;
       if (runner.startsWith("windows-") && windowsGate.test(job.if ?? "")) continue;

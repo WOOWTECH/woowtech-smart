@@ -142,17 +142,26 @@ export function createWoowtechPushSubscriptions(dependencies: WoowtechPushDepend
     let lastFcmToken: string | null = null;
     /** The settings the daemon last received, while it filters pushes by them. */
     let registeredPreferences: string | null = null;
+    /** Newer settings a queued sync is on its way to send. */
+    let queuedPreferences: string | null = null;
     let queue: Promise<void> = Promise.resolve();
 
     async function sync(): Promise<void> {
+      // Settings it could not send are no longer on their way: their next report tries again, as
+      // when notifications are allowed again in the system settings.
+      if (!(await registerToken())) queuedPreferences = null;
+    }
+
+    /** Whether it registered the token: not without a connection, permission or FCM token. */
+    async function registerToken(): Promise<boolean> {
       await disableExpoRegistrationOnce();
-      if (stopped || !client.isConnected) return;
+      if (stopped || !client.isConnected) return false;
       const features = client.getLastServerInfoMessage()?.features;
       if (features?.woowtechPush !== true) {
         // Such a daemon pushes to Expo with the agent's reply: revoke the Expo token an older
         // build registered with it. No permission prompt, no Firebase.
         if (features?.pushTokenRevocation === true) await forgetCachedToken(client, key);
-        return;
+        return false;
       }
       // woowtech smart: the channels come before the question. Android 13 and later shows its
       // notification prompt only once the app has a channel, so asking first got a fresh install
@@ -166,16 +175,16 @@ export function createWoowtechPushSubscriptions(dependencies: WoowtechPushDepend
       if (!(await dependencies.notificationPermission({ mayAsk }))) {
         // Upstream only forgot the token; the daemon kept pushing to it.
         await forgetCachedToken(client, key);
-        return;
+        return false;
       }
       const fcmToken = await dependencies.fcmTokens.getToken();
-      if (stopped || !fcmToken) return;
+      if (stopped || !fcmToken) return false;
       if (!isFcmToken(fcmToken)) {
         // The relay would refuse it. Say so without logging the token.
         dependencies.warn(
           `[PushNotifications] The FCM token (${fcmToken.length} characters) is outside the push relay's contract`,
         );
-        return;
+        return false;
       }
       // Firebase can replace the token at any time; follow it once the phone has one. Only a
       // different token counts: on Android, expo-notifications reports every token it hands out as
@@ -192,25 +201,32 @@ export function createWoowtechPushSubscriptions(dependencies: WoowtechPushDepend
       // One string per phone and daemon, or the phone would get every push twice.
       if (cached && cached !== token) await revokeFromDaemon(client, cached);
       const preferences = await dependencies.notificationPreferences.resolve();
-      if (stopped || !client.isConnected) return;
+      if (stopped || !client.isConnected) return false;
+      register(token, preferences);
+      await dependencies.storage.setItem(key, token);
+      return true;
+    }
+
+    function register(token: string, preferences: NotificationPreferences): void {
       // COMPAT(pushNotificationPreferences): added in v0.18.0, remove gate after 2027-06-01.
       // An older daemon keeps its own filter; its relay pushes include an agent's error.
-      if (client.getLastServerInfoMessage()?.features?.pushNotificationPreferences === true) {
-        client.registerPushToken(token, preferences);
-        registeredPreferences = JSON.stringify(preferences);
-      } else {
+      if (client.getLastServerInfoMessage()?.features?.pushNotificationPreferences !== true) {
         client.registerPushToken(token);
         registeredPreferences = null;
+        queuedPreferences = null;
+        return;
       }
-      await dependencies.storage.setItem(key, token);
+      client.registerPushToken(token, preferences);
+      registeredPreferences = JSON.stringify(preferences);
+      // A newer change than this one has its own sync queued after this one.
+      if (queuedPreferences === registeredPreferences) queuedPreferences = null;
     }
 
     function scheduleSync(): void {
-      queue = queue
-        .then(sync)
-        .catch((error) =>
-          dependencies.warn("[PushNotifications] Failed to register push token", error),
-        );
+      queue = queue.then(sync).catch((error) => {
+        queuedPreferences = null;
+        dependencies.warn("[PushNotifications] Failed to register push token", error);
+      });
     }
 
     void disableExpoRegistrationOnce();
@@ -219,11 +235,15 @@ export function createWoowtechPushSubscriptions(dependencies: WoowtechPushDepend
     });
     // The relay writes in the app's language, so a new language moves the registration.
     const unsubscribeLanguage = dependencies.appLanguage.subscribe(() => scheduleSync());
-    // Other app settings change too; only new notification settings move the registration.
+    // Other app settings change too; only new notification settings move the registration. The
+    // settings query reports one change several times (the update, then each screen that reads
+    // it), so a new value queues one sync, which sends the settings as they are when it runs.
     const unsubscribePreferences = dependencies.notificationPreferences.subscribe((preferences) => {
-      if (registeredPreferences !== null && JSON.stringify(preferences) !== registeredPreferences) {
-        scheduleSync();
-      }
+      if (registeredPreferences === null) return;
+      const next = JSON.stringify(preferences);
+      if (next === (queuedPreferences ?? registeredPreferences)) return;
+      queuedPreferences = next;
+      scheduleSync();
     });
     return () => {
       stopped = true;
