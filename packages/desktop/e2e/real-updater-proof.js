@@ -65,7 +65,7 @@ async function updateRunningApp({ page, child, stdout, stderr }) {
     console.log("STRESS_CHECK_STARTED two intentionally overlapping manual checks");
   }
   await requestInstall(page, child, "INSTALL_REQUEST_RESULT");
-  let exited = await waitForExit(
+  let exited = await smoke.waitForChildExit(
     child,
     process.env.PASEO_PROOF_RETRY_AFTER_STRESS === "1" ? 45000 : 120000,
   );
