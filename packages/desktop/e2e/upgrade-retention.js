@@ -543,6 +543,9 @@ async function runPhase(args) {
       console.log(
         `Upgrade retention: seeded ${Object.keys(taken.storage).length} app storage keys; daemon ${taken.daemon.version} server ${taken.daemon.serverId}`,
       );
+      if (process.env.PASEO_PROOF_UPDATE_SEED === "1") {
+        await require("./real-updater-proof.js").updateRunningApp(session);
+      }
     } else {
       const seed = JSON.parse(fs.readFileSync(path.join(args.state, "seed-snapshot.json"), "utf8"));
       const { checks, missingKeys } = compare({
@@ -603,7 +606,7 @@ async function runPhase(args) {
     } else {
       await closeApp(session);
     }
-    if (!args.leaveDaemon) {
+    if (!args.leaveDaemon && !(args.phase === "seed" && process.env.PASEO_PROOF_UPDATE_SEED === "1")) {
       await smoke.stopCliDaemon({ appPath, env: session.env }).catch((error) => {
         console.warn(`Upgrade retention: daemon stop failed: ${error.message}`);
       });
