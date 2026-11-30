@@ -40,18 +40,20 @@ async function quickDragFirstRowAfterSecond(
 ) {
   await expect(rows).toHaveCount(2);
   const before = await rowTestIds(rows);
+  // Resolve the source at the time of the pointer action: the sidebar can move
+  // after sorting or reconnecting, so an earlier bounding box can go stale.
+  await rows.nth(0).hover();
   const sourceBox = await visibleBoundingBox(rows.nth(0));
-  const targetBox = await visibleBoundingBox(rows.nth(1));
 
   const page = rows.page();
   const source = { x: sourceBox.x + sourceBox.width / 2, y: sourceBox.y + sourceBox.height / 2 };
-  const target = { x: targetBox.x + targetBox.width / 2, y: targetBox.y + targetBox.height / 2 };
 
-  await page.mouse.move(source.x, source.y);
   const trailingScrim = rows.nth(0).getByTestId("sidebar-workspace-trailing-scrim");
   await pressRow(rows);
   await page.mouse.move(source.x, source.y + 7);
   await expect(trailingScrim).toHaveCount(0);
+  const targetBox = await visibleBoundingBox(rows.nth(1));
+  const target = { x: targetBox.x + targetBox.width / 2, y: targetBox.y + targetBox.height / 2 };
   await page.mouse.move(target.x, target.y, { steps: 4 });
   await finishSidebarDrag(page);
 
