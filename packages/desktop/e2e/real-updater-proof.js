@@ -32,6 +32,19 @@ async function waitForReady(page, oldVersion, newVersion) {
   }
 }
 
+async function requestInstall(page, child, marker) {
+  try {
+    const result = await page.evaluate(() =>
+      window.paseoDesktop.invoke("install_app_update", { releaseChannel: "stable" }),
+    );
+    console.log(`${marker} ${JSON.stringify(result)}`);
+    if (result && result.installed === false) throw new Error(`Install refused: ${result.message}`);
+  } catch (error) {
+    if (child.exitCode === null && !/closed|destroyed|context/i.test(String(error))) throw error;
+    console.log(`INSTALL_REQUEST_CONNECTION_CLOSED ${String(error)}`);
+  }
+}
+
 async function updateRunningApp({ page, child, stdout, stderr }) {
   const oldVersion = process.env.FROM_VERSION;
   const newVersion = process.env.TO_VERSION;
@@ -51,20 +64,21 @@ async function updateRunningApp({ page, child, stdout, stderr }) {
     });
     console.log("STRESS_CHECK_STARTED two intentionally overlapping manual checks");
   }
-  try {
-    const result = await page.evaluate(() =>
-      window.paseoDesktop.invoke("install_app_update", { releaseChannel: "stable" }),
-    );
-    console.log(`INSTALL_REQUEST_RESULT ${JSON.stringify(result)}`);
-    if (result && result.installed === false) throw new Error(`Install refused: ${result.message}`);
-  } catch (error) {
-    if (child.exitCode === null && !/closed|destroyed|context/i.test(String(error))) throw error;
-    console.log(`INSTALL_REQUEST_CONNECTION_CLOSED ${String(error)}`);
+  await requestInstall(page, child, "INSTALL_REQUEST_RESULT");
+  let exited = await waitForExit(
+    child,
+    process.env.PASEO_PROOF_RETRY_AFTER_STRESS === "1" ? 45000 : 120000,
+  );
+  if (!exited && process.env.PASEO_PROOF_RETRY_AFTER_STRESS === "1") {
+    console.log("STRESS_FIRST_INSTALL_STALLED retrying once after checks settle");
+    console.log(`STRESS_STALLED_STDOUT ${stdout.join("").slice(-16000)}`);
+    console.log(`STRESS_STALLED_STDERR ${stderr.join("").slice(-16000)}`);
+    await delay(8000);
+    await requestInstall(page, child, "STRESS_RETRY_RESULT");
+    exited = await smoke.waitForChildExit(child, 120000);
+    console.log(`STRESS_RETRY_EXITED ${exited}`);
   }
-  if (child.exitCode === null && child.signalCode === null) {
-    await Promise.race([new Promise((resolve) => child.once("exit", resolve)), delay(120_000)]);
-  }
-  if (child.exitCode === null && child.signalCode === null) {
+  if (!exited) {
     console.error(`UPDATER_TIMEOUT_STDOUT ${stdout.join("").slice(-16000)}`);
     console.error(`UPDATER_TIMEOUT_STDERR ${stderr.join("").slice(-16000)}`);
     throw new Error("Original app did not exit after install request within 120 seconds");

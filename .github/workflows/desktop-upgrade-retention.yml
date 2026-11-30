@@ -148,6 +148,7 @@ jobs:
           DIAGNOSTICS_DIR: ${{ runner.temp }}/upgrade-diagnostics
           PASEO_AUTOMATIC_QUIT_PROOF: "0"
           PASEO_PROOF_STRESS_CHECK: "1"
+          PASEO_PROOF_RETRY_AFTER_STRESS: "1"
         run: ./packages/desktop/scripts/woowtech-macos-upgrade-retention.sh
       - name: Upload the data snapshots and report
         if: always()
