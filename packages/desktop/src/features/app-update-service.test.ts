@@ -42,6 +42,8 @@ class FakeAppUpdateRuntime implements AppUpdateRuntime {
     reject(error: Error): void;
   } | null = null;
   lastAutoDownload: boolean | null = null;
+  emitAvailableDuringCheck = false;
+  autoDownloadAtAvailable: boolean | null = null;
   nextQuitAndInstallResult: { started: boolean; errorMessage?: string } | null = null;
   checkCount = 0;
   downloadCallCount = 0;
@@ -154,6 +156,10 @@ class FakeAppUpdateRuntime implements AppUpdateRuntime {
     if (!result || !this.gate) return result;
     const admitted = await this.gate(result.updateInfo);
     const isUpdateAvailable = result.isUpdateAvailable && admitted;
+    if (isUpdateAvailable && this.emitAvailableDuringCheck) {
+      this.configuration?.onUpdateAvailable(result.updateInfo);
+      this.autoDownloadAtAvailable = this.lastAutoDownload;
+    }
     this.downloadableUpdate = isUpdateAvailable ? result.updateInfo : null;
     return { ...result, isUpdateAvailable };
   }
@@ -220,6 +226,31 @@ const rolledOutUpdate = {
 };
 
 describe("app update service", () => {
+  it("does not start a second automatic download for an already downloaded release", async () => {
+    const { runtime, service } = createService({ bucket: async () => 0 });
+    const check = {
+      currentVersion: "1.2.3",
+      releaseChannel: "stable" as const,
+      intent: "automatic" as const,
+    };
+    runtime.emitAvailableDuringCheck = true;
+    runtime.nextCheck({ isUpdateAvailable: true, updateInfo: rolledOutUpdate });
+    await service.checkForAppUpdate(check);
+    expect(runtime.autoDownloadAtAvailable).toBe(true);
+    runtime.finishUpdateDownload(rolledOutUpdate);
+
+    runtime.nextCheck({ isUpdateAvailable: true, updateInfo: rolledOutUpdate });
+    const recheck = await service.checkForAppUpdate(check);
+    expect(recheck.readyToInstall).toBe(true);
+    expect(runtime.autoDownloadAtAvailable).toBe(false);
+
+    const newer = { ...rolledOutUpdate, version: "1.2.5", rolloutHours: 0 };
+    runtime.nextCheck({ isUpdateAvailable: true, updateInfo: newer });
+    const next = await service.checkForAppUpdate(check);
+    expect(next.latestVersion).toBe("1.2.5");
+    expect(runtime.autoDownloadAtAvailable).toBe(true);
+  });
+
   it("does not expose automatic stable updates before the user is admitted to rollout", async () => {
     const { runtime, service } = createService();
     runtime.nextCheck({ isUpdateAvailable: true, updateInfo: rolledOutUpdate });
