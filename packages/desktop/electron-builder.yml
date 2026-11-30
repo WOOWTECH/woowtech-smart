@@ -122,6 +122,8 @@ linux:
 deb:
   afterInstall: scripts/linux-sandbox/after-install.tpl
 rpm:
+  # Shared Electron binaries must not claim global paths across branded installs.
+  fpm: ["--rpm-rpmbuild-define", "_build_id_links none"]
   afterInstall: scripts/linux-sandbox/after-install.tpl
 appImage:
   # A nonempty argument list replaces builder's hardcoded --no-sandbox default.

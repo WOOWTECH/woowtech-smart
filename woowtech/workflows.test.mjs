@@ -565,7 +565,7 @@ test("Linux artifact smoke observes each brand's installed, AppImage and tar pay
         if (name === "node:fs")
           return {
             mkdtempSync: () => "/tmp/linux-smoke-fixture",
-            readdirSync: () => ["candidate.AppImage", "candidate.tar.gz"],
+            readdirSync: () => ["candidate.AppImage", "candidate.tar.gz", "candidate.rpm"],
             statSync(file) {
               inspected.push(file);
               return { uid: 0, mode: 0o4755 };
@@ -582,7 +582,12 @@ test("Linux artifact smoke observes each brand's installed, AppImage and tar pay
             mkdirSync() {},
             rmSync() {},
           };
-        if (name === "node:child_process") return { execFileSync() {} };
+        if (name === "node:child_process")
+          return {
+            execFileSync(command) {
+              if (command === "rpm") return `/opt/${brand.name}/chrome-sandbox\n`;
+            },
+          };
         if (name === "./packaged-app-smoke.js")
           return {
             async smokePackagedDesktopApp(options) {
