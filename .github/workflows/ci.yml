@@ -10,10 +10,6 @@ on:
     # woowtech smart: the Playwright shards run only on a manual run with this ticked
     # (woowtech/README.md section 18).
     inputs:
-      sidebar_stress:
-        description: "Temporary targeted sidebar reorder stress run"
-        type: boolean
-        default: false
       run_playwright:
         description: "Also run the Playwright browser tests (4 long shards)"
         type: boolean
@@ -529,13 +525,7 @@ jobs:
         run: node scripts/npm-retry.mjs install -g @anthropic-ai/claude-code @openai/codex@0.105.0 opencode-ai
 
       - name: Run Playwright E2E tests
-        run: |
-          if [ "${{ inputs.sidebar_stress }}" = "true" ]; then
-            if [ "${PLAYWRIGHT_SHARD}" != "3/4" ]; then exit 0; fi
-            npm run test:e2e --workspace=@getpaseo/app -- e2e/browser/sidebar-reorder.spec.ts --grep "Manual restores pre-beta order" --repeat-each=50 --workers=2 --retries=0
-          else
-            npm run test:e2e --workspace=@getpaseo/app -- --shard=${{ env.PLAYWRIGHT_SHARD }}
-          fi
+        run: npm run test:e2e --workspace=@getpaseo/app -- --shard=${{ env.PLAYWRIGHT_SHARD }}
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           # woowtech smart: the cold web bundle takes over 120 s on the 2-core runner.
