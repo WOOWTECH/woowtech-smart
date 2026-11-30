@@ -29,6 +29,13 @@ async function pressWorkspaceRow(rows: Locator) {
     .getByTestId("sidebar-workspace-trailing-scrim")
     .locator("stop")
     .nth(1);
+  // Reloading can replace a row beneath a stationary pointer without firing
+  // pointerenter on the new row. Re-enter it until its hover UI is mounted.
+  await expect(async () => {
+    await rows.page().mouse.move(0, 0);
+    await rows.nth(0).hover();
+    await expect(solidScrimStop).toHaveCount(1, { timeout: 1_000 });
+  }).toPass({ timeout: 10_000 });
   const hoverScrimColor = await solidScrimStop.getAttribute("stop-color");
   await rows.page().mouse.down();
   await expect.poll(() => solidScrimStop.getAttribute("stop-color")).not.toBe(hoverScrimColor);
@@ -43,13 +50,11 @@ async function quickDragFirstRowAfterSecond(
   // Resolve the source at the time of the pointer action: the sidebar can move
   // after sorting or reconnecting, so an earlier bounding box can go stale.
   await rows.nth(0).hover();
-  const sourceBox = await visibleBoundingBox(rows.nth(0));
-
   const page = rows.page();
-  const source = { x: sourceBox.x + sourceBox.width / 2, y: sourceBox.y + sourceBox.height / 2 };
-
   const trailingScrim = rows.nth(0).getByTestId("sidebar-workspace-trailing-scrim");
   await pressRow(rows);
+  const sourceBox = await visibleBoundingBox(rows.nth(0));
+  const source = { x: sourceBox.x + sourceBox.width / 2, y: sourceBox.y + sourceBox.height / 2 };
   await page.mouse.move(source.x, source.y + 7);
   await expect(trailingScrim).toHaveCount(0);
   const targetBox = await visibleBoundingBox(rows.nth(1));
