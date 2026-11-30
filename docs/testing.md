@@ -118,6 +118,8 @@ The Desktop Packages workflow runs the Linux x64 smoke under Xvfb on main pushes
 
 Never repair `chrome-sandbox` in the smoke harness. The old unpacked smoke set its mode to 4755 and concealed a broken package installer. Run installer tests as root and launch tests as an ordinary user: a root-run namespace probe does not reproduce Ubuntu's AppArmor policy for desktop users. Preserve both restricted and unrestricted cases; either one alone permits another sandbox regression.
 
+The Linux artifact smoke also rejects RPMs that own `/usr/lib/.build-id/` paths. Both brands share Electron binaries, so RPM's generated build-id symlinks collide while pointing into different branded `/opt` directories. Keep `_build_id_links none` in the shared RPM configuration; compression overrides must preserve its `fpm` arguments. To check an RPM without launching the app, run `node packages/desktop/e2e/linux-artifact-smoke.js <artifact-directory> --check-rpm-only` as an ordinary user with `rpm` installed. For packaging changes, also install both brands together on Fedora, launch each, and verify that removing either leaves the other usable.
+
 Smoke jobs upload renderer screenshots and desktop/daemon diagnostics, including successful Linux sandbox evidence.
 
 Windows release checks also run that same smoke against the registry's `InstallLocation`

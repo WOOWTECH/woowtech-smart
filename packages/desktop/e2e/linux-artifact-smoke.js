@@ -3,7 +3,6 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
-const { smokePackagedDesktopApp } = require("./packaged-app-smoke.js");
 const { appliedBrand } = require("../../../woowtech/brands/index.cjs");
 
 const executableName = appliedBrand().name;
@@ -22,6 +21,19 @@ async function main() {
     return path.join(release, matches[0]);
   };
   try {
+    // Electron and native modules are shared across brands. Global build-id links
+    // point into different /opt directories and make RPM reject co-installation.
+    const rpmFiles = execFileSync("rpm", ["--query", "--package", "--list", findArtifact(".rpm")], {
+      encoding: "utf8",
+    }).split("\n");
+    const globalBuildIds = rpmFiles.filter((file) => file.startsWith("/usr/lib/.build-id/"));
+    if (globalBuildIds.length > 0) {
+      throw new Error(
+        `RPM owns shared build-id paths that conflict across brands:\n${globalBuildIds.join("\n")}`,
+      );
+    }
+    if (process.argv.includes("--check-rpm-only")) return;
+    const { smokePackagedDesktopApp } = require("./packaged-app-smoke.js");
     // electron-builder installs deb/rpm under /opt/<productName> and names the AppImage's
     // desktop entry and the tarball's executable after executableName; brand application
     // sets both names to the selected brand's name.
