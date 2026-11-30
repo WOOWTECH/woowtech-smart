@@ -67,6 +67,24 @@ echo "Previous build $FROM_VERSION installed at $APP"
 node "$CHECK" --phase seed --app "$APP" --state "$STATE" --real-dirs --label "$FROM_VERSION"
 stop_apps
 
+# This branch is only for disposable CI runners: ask the old app's own updater to install.
+[[ "${CI:-}" == true && -n "${RUNNER_TEMP:-}" && -z "$CANDIDATE_APP" ]] || { echo 'Disposable published-to-published CI only' >&2; exit 1; }
+PROOF_APP="$APP" node "$SOURCE_ROOT/packages/desktop/e2e/real-updater-proof.js"
+old_pid=$(cat "$RUNNER_TEMP/updater-original-pid.txt")
+deadline=$(( $(date +%s) + 300 ))
+restarted=false
+while (( $(date +%s) < deadline )); do
+  current=$(installed_version 2>/dev/null || true)
+  pid=$(ps -axo pid=,comm= | awk -v executable="$APP/Contents/MacOS/$APP_NAME" -v old="$old_pid" 'index($0,executable) && $1 != old {print $1; exit}')
+  if [[ "$current" == "$TO_VERSION" && -n "$pid" ]]; then restarted=true; break; fi
+  sleep 3
+done
+[[ "$restarted" == true ]] || { echo "Updater did not install and restart $TO_VERSION; current=$current" >&2; exit 1; }
+echo "UPDATER_INSTALL_RESTART_PASS old=$FROM_VERSION new=$current newPid=$pid"
+stop_apps
+node "$CHECK" --phase verify --app "$APP" --state "$STATE" --real-dirs --expect-version "$TO_VERSION" --label "$FROM_VERSION"
+exit 0
+
 NEW_APP="$APP"
 if [ -n "$CANDIDATE_APP" ]; then
   NEW_APP="$CANDIDATE_APP"

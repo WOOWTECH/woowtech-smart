@@ -88,6 +88,30 @@ try {
   Invoke-Check @('--phase', 'seed', '--app', $installDir, '--state', $state, '--real-dirs', '--label', $FromVersion)
   Stop-AppProcesses
 
+  # This test branch runs only on a disposable hosted runner. Ask the OLD app's own updater to
+  # install, rather than running the new setup ourselves. The restarted process and version are
+  # observed independently before the existing retention verifier touches the app.
+  if ($env:CI -ne 'true' -or -not $env:RUNNER_TEMP -or $CandidateRun -or $CandidateApp) { throw 'Disposable published-to-published CI only' }
+  $env:PROOF_APP = $installDir
+  & node (Join-Path $SourceRoot 'packages/desktop/e2e/real-updater-proof.js')
+  if ($LASTEXITCODE -ne 0) { throw "Updater proof failed: $LASTEXITCODE" }
+  $oldPid = [int](Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'updater-original-pid.txt'))
+  $end = (Get-Date).AddMinutes(5)
+  $restarted = $false
+  do {
+    Start-Sleep -Seconds 3
+    $current = try { Get-InstalledVersion } catch { '' }
+    $running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+      $_.Id -ne $oldPid -and $_.Path -and $_.Path.Equals((Join-Path $installDir "$AppName.exe"), [StringComparison]::OrdinalIgnoreCase)
+    })
+    if ($current -eq $ToVersion -and $running.Count -gt 0) { $restarted = $true; break }
+  } while ((Get-Date) -lt $end)
+  if (-not $restarted) { throw "Updater did not install and restart $ToVersion; current=$current" }
+  Write-Host "UPDATER_INSTALL_RESTART_PASS old=$FromVersion new=$current newPid=$($running[0].Id)"
+  Stop-AppProcesses
+  Invoke-Check @('--phase', 'verify', '--app', $installDir, '--state', $state, '--real-dirs', '--expect-version', $ToVersion, '--label', $FromVersion)
+  exit 0
+
   $newApp = $installDir
   if ($CandidateApp) {
     $newApp = (Resolve-Path -LiteralPath $CandidateApp).ProviderPath
