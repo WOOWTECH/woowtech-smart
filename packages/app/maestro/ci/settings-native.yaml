@@ -103,6 +103,20 @@ appId: ${APP_ID}
     commands:
       - tapOn:
           id: menu-button
+- waitForAnimationToEnd
+# A system permission alert can interrupt the first tap immediately after connecting. Only retry
+# when the sidebar is still closed, so an already-open sidebar is not toggled shut.
+- runFlow:
+    when:
+      notVisible:
+        id: sidebar-settings
+    commands:
+      - tapOn:
+          id: menu-button
+- extendedWaitUntil:
+    visible:
+      id: sidebar-settings
+    timeout: 30000
 - tapOn:
     id: sidebar-settings
 - scrollUntilVisible:
