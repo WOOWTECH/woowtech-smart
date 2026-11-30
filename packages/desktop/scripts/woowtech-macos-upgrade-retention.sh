@@ -92,7 +92,7 @@ deadline=$(( $(date +%s) + 300 ))
 restarted=false
 while (( $(date +%s) < deadline )); do
   current=$(installed_version 2>/dev/null || true)
-  pid=$(ps -axo pid=,comm= | awk -v executable="$APP/Contents/MacOS/$APP_NAME" -v old="$old_pid" 'index($0,executable) && $1 != old {print $1; exit}')
+  pid=$(ps -axo pid=,comm= | awk -v executable="$APP/Contents/MacOS/$APP_NAME" -v old="$old_pid" 'index($0,executable) && $1 != old && !found {print $1; found=1}')
   if [[ "$current" == "$TO_VERSION" && -n "$pid" ]]; then restarted=true; break; fi
   sleep 3
 done
