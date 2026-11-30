@@ -92,6 +92,32 @@ appId: ${APP_ID}
 - inputText: ${HOST_PORT}
 - tapOn:
     id: direct-host-submit
+# Hosted simulators can take longer than the app's connection timeout. Retry only an explicit
+# connection failure, with the same bounded retry used by the iPad layout flow.
+- extendedWaitUntil:
+    notVisible:
+      id: welcome-screen
+    timeout: 30000
+    optional: true
+- runFlow:
+    when:
+      visible: "Connection failed"
+    commands:
+      - tapOn: "OK"
+      - tapOn:
+          id: direct-host-submit
+      - extendedWaitUntil:
+          notVisible:
+            id: welcome-screen
+          timeout: 30000
+          optional: true
+- runFlow:
+    when:
+      visible: "Connection failed"
+    commands:
+      - tapOn: "OK"
+      - tapOn:
+          id: direct-host-submit
 - extendedWaitUntil:
     notVisible:
       id: welcome-screen
@@ -103,6 +129,20 @@ appId: ${APP_ID}
     commands:
       - tapOn:
           id: menu-button
+- waitForAnimationToEnd
+# A system permission alert can interrupt the first tap immediately after connecting. Only retry
+# when the sidebar is still closed, so an already-open sidebar is not toggled shut.
+- runFlow:
+    when:
+      notVisible:
+        id: sidebar-settings
+    commands:
+      - tapOn:
+          id: menu-button
+- extendedWaitUntil:
+    visible:
+      id: sidebar-settings
+    timeout: 30000
 - tapOn:
     id: sidebar-settings
 - scrollUntilVisible:
