@@ -41,13 +41,20 @@ async function main() {
     const context = await browser.newContext();
     const page = await context.newPage();
     await page.goto(site, { waitUntil: "domcontentloaded", timeout: 60_000 });
-    out.permissionBefore = await page.evaluate(async () => {
-      try {
-        return (await navigator.permissions.query({ name: "local-network-access" })).state;
-      } catch (e) {
-        return String(e);
-      }
-    });
+    async function permissions() {
+      return page.evaluate(async () => {
+        const states = {};
+        for (const name of ["loopback-network", "local-network"]) {
+          try {
+            states[name] = (await navigator.permissions.query({ name })).state;
+          } catch (e) {
+            states[name] = String(e);
+          }
+        }
+        return states;
+      });
+    }
+    out.permissionBefore = await permissions();
     await page.evaluate((p) => {
       document.title = "LOCAL NETWORK PERMISSION PROOF";
       const button = document.createElement("button");
@@ -72,6 +79,17 @@ async function main() {
     // Inspect only this disposable runner's Chrome UI; invoke an actual native accessibility button.
     const ps = String.raw`
 Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+function Save-Screen($name) {
+  $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
+  $bmp = New-Object System.Drawing.Bitmap $bounds.Width,$bounds.Height
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.CopyFromScreen($bounds.Left,$bounds.Top,0,0,$bounds.Size)
+  $bmp.Save((Join-Path $env:RUNNER_TEMP $name),[System.Drawing.Imaging.ImageFormat]::Png)
+  $g.Dispose(); $bmp.Dispose()
+}
+Save-Screen 'browser-permission-before.png'
 $root = [System.Windows.Automation.AutomationElement]::RootElement
 $top = $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
 $chromeIds = @(Get-Process chrome -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
@@ -82,7 +100,7 @@ foreach ($w in $top) {
   foreach ($el in $all) {
     try {
       $name = $el.Current.Name
-      if ($name -match 'local network|loopback|allow|block|permission') { $names += $name }
+      if ($name -match 'local network|loopback|allow|block|permission') { $names += ("{0}|{1}|{2}" -f $name,$el.Current.ControlType.ProgrammaticName,$el.Current.AutomationId) }
       if (-not $clicked -and $name -in @('Allow','Allow this time','Allow while visiting the site')) {
         $pattern = $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
         $pattern.Invoke(); $clicked = $true
@@ -90,6 +108,8 @@ foreach ($w in $top) {
     } catch {}
   }
 }
+Start-Sleep -Seconds 2
+Save-Screen 'browser-permission-after.png'
 @{names=@($names | Select-Object -Unique | Select-Object -First 50); clicked=$clicked} | ConvertTo-Json -Compress
 `;
     try {
@@ -108,18 +128,14 @@ foreach ($w in $top) {
     } catch (e) {
       out.nativeUiError = String(e);
     }
-    await delay(4000);
-    out.permissionAfter = await page.evaluate(async () => {
-      try {
-        return (await navigator.permissions.query({ name: "local-network-access" })).state;
-      } catch (e) {
-        return String(e);
-      }
-    });
+    await delay(10000);
+    out.permissionAfter = await permissions();
     out.socketAfterChoice = await page.evaluate(() => window.proofSocketState);
     out.connections = connections;
     out.pass =
-      out.nativeUi?.clicked === true && out.permissionAfter === "granted" && connections > 0;
+      out.nativeUi?.clicked === true &&
+      out.permissionAfter["loopback-network"] === "granted" &&
+      connections > 0;
     console.log("HEADED_BROWSER_PERMISSION_RESULT", JSON.stringify(out));
     await page.screenshot({ path: `${process.env.RUNNER_TEMP}/browser-permission-page.png` });
     if (!out.pass) process.exitCode = 1;

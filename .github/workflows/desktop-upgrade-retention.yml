@@ -113,6 +113,12 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: ./packages/desktop/e2e/node_modules/.bin/playwright install chromium
+      - name: Exercise headed Chrome loopback permission
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          PASEO_SMOKE_BRAND: ${{ inputs.brand }}
+        run: node packages/desktop/e2e/browser-permission-proof.js
       - name: Upgrade over the previous build and check the data (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -156,12 +162,6 @@ jobs:
           path: ${{ runner.temp }}/upgrade-diagnostics
           if-no-files-found: warn
           retention-days: 7
-      - name: Exercise headed Chrome loopback permission
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          PASEO_SMOKE_BRAND: ${{ inputs.brand }}
-        run: node packages/desktop/e2e/browser-permission-proof.js
       - name: Upload browser permission proof
         if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@v4
