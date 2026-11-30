@@ -85,7 +85,18 @@ try {
   $keysBefore = Get-UninstallKeys
   if ($keysBefore.Count -ne 1) { throw "Expected one uninstall entry for $AppName, found $($keysBefore.Count)" }
   Write-Host "Previous build $installed installed at $installDir"
+  if ($env:PASEO_AUTOMATIC_QUIT_PROOF -eq '1') {
+    if ($env:CI -ne 'true' -or -not $env:RUNNER_TEMP -or $CandidateRun -or $CandidateApp) { throw 'Disposable published-to-published CI only' }
+    $env:PASEO_PROOF_AUTOMATIC_QUIT = '1'
+  }
   Invoke-Check @('--phase', 'seed', '--app', $installDir, '--state', $state, '--real-dirs', '--label', $FromVersion)
+  Remove-Item Env:PASEO_PROOF_AUTOMATIC_QUIT -ErrorAction SilentlyContinue
+  if ($env:PASEO_AUTOMATIC_QUIT_PROOF -eq '1') {
+    Start-Sleep -Seconds 15
+    $afterAutomaticQuit = Get-InstalledVersion
+    if ($afterAutomaticQuit -ne $FromVersion) { throw "Unexpected automatic Windows install on quit: $afterAutomaticQuit" }
+    Write-Host "WINDOWS_AUTOMATIC_DOWNLOAD_QUIT_PASS version=$afterAutomaticQuit (explicit restart required for install)"
+  }
   Stop-AppProcesses
 
   # This test branch runs only on a disposable hosted runner. Ask the OLD app's own updater to

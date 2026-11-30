@@ -126,6 +126,7 @@ jobs:
           TO_VERSION: ${{ inputs.to_version }}
           CANDIDATE_RUN: ${{ inputs.candidate_run }}
           CANDIDATE_ARTIFACT: ${{ inputs.candidate_artifact }}
+          PASEO_AUTOMATIC_QUIT_PROOF: "1"
         run: |
           & ./packages/desktop/scripts/woowtech-windows-upgrade-retention.ps1 `
             -Brand $env:BRAND -AppName $env:APP_NAME -ArtifactPrefix $env:ARTIFACT_PREFIX `

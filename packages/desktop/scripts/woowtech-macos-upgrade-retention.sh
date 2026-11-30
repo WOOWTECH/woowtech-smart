@@ -80,6 +80,9 @@ if [[ "${PASEO_AUTOMATIC_QUIT_PROOF:-}" == 1 ]]; then
   done
   [[ "$current" == "$TO_VERSION" ]] || { echo "Automatic quit did not install $TO_VERSION; current=$current" >&2; exit 1; }
   echo "AUTOMATIC_QUIT_INSTALL_PASS old=$FROM_VERSION new=$current"
+  # Squirrel may have launched the new app. Stop that disposable test instance before
+  # launching the verifier; otherwise the single-instance lock closes the verifier.
+  stop_apps
   node "$CHECK" --phase verify --app "$APP" --state "$STATE" --real-dirs --expect-version "$TO_VERSION" --label "$FROM_VERSION"
   exit 0
 fi
