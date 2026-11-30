@@ -109,6 +109,10 @@ jobs:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
         run: |
           npm install --prefix packages/desktop/e2e --workspaces=false --ignore-scripts --no-package-lock --no-audit --no-fund 'playwright@1.58.2' '@electron/asar@3.4.1' 'ws@8.20.0'
+      - name: Install Chromium for the live web and old host test
+        if: runner.os == 'macOS'
+        shell: bash
+        run: ./packages/desktop/e2e/node_modules/.bin/playwright install chromium
       - name: Upgrade over the previous build and check the data (Windows)
         if: runner.os == 'Windows'
         shell: pwsh

@@ -35,6 +35,7 @@ stop_apps() {
 collect() {
   stop_apps
   find "$STATE" -maxdepth 1 -type f -exec cp {} "$DIAGNOSTICS_DIR"/ \;
+  for f in "$RUNNER_TEMP"/web-old-host-*; do [ ! -f "$f" ] || cp "$f" "$DIAGNOSTICS_DIR"/; done
 }
 trap collect EXIT
 

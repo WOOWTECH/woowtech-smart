@@ -40,6 +40,17 @@ async function main() {
     await smoke.assertPackagedRendererLoaded(page, deadline);
     const runtime = await page.evaluate(() => window.paseoDesktop.invoke("desktop_get_runtime_info"));
     if (runtime.appVersion !== oldVersion) throw new Error(`Wrong running version: ${runtime.appVersion}`);
+    if (process.platform === "darwin") {
+      // Record a separate result so a web failure cannot mask the updater install test.
+      try {
+        await require("./real-web-old-host-proof.js").verifyWebHost({
+          page, daemonPort, brand: process.env.PASEO_SMOKE_BRAND, deadline,
+        });
+      } catch (error) {
+        console.error(`LIVE_WEB_OLD_HOST_FAILURE ${error.stack || error}`);
+        fs.writeFileSync(`${process.env.RUNNER_TEMP}/web-old-host-failure.txt`, String(error));
+      }
+    }
     let last;
     while (Date.now() < deadline) {
       last = await page.evaluate(() => window.paseoDesktop.invoke("check_app_update", {
