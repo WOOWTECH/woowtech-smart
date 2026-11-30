@@ -4,7 +4,10 @@ cat /etc/os-release
 if [ "$BRAND" = woowtech ]; then name='woowtech smart'; pkg=io.woowtech.smart.desktop; port=19071; else name='Apporo smart'; pkg=com.apporo.smart.desktop; port=19072; fi
 dnf -y install /tmp/test-package.rpm xorg-x11-server-Xvfb xauth dbus-daemon curl nodejs procps-ng
 rpm -q "$pkg"
-rpm -V "$pkg"
+rpm -V "$pkg" > /tmp/rpm-verify.txt || true
+cat /tmp/rpm-verify.txt
+if grep -vE "^\.M\.\.\.\.\.\.\.    /opt/.*chrome-sandbox$" /tmp/rpm-verify.txt | grep -q .; then echo "Unexpected RPM verification difference"; exit 1; fi
+[ "$(stat -c %a "/opt/$name/chrome-sandbox")" = 4755 ]
 ls -l "/opt/$name/chrome-sandbox" "/usr/bin/$name"
 useradd -m tester
 mkdir -p /home/tester/proof
