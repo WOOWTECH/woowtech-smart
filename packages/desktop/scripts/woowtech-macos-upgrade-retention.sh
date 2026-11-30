@@ -33,6 +33,9 @@ stop_apps() {
 }
 
 collect() {
+  echo 'UPDATER_DIAGNOSTICS (isolated runner)'
+  find "$HOME/Library/Logs" -type f \( -name '*log*' -o -name '*Log*' \) -maxdepth 5 -print 2>/dev/null | head -60 || true
+  find "$HOME/Library/Logs" -type f -name '*.log' -maxdepth 5 -exec sh -c 'echo "LOGFILE $1"; grep -i -E "auto.updater|squirrel|update.download|update.install|update.error|quitAndInstall" "$1" | tail -50 || true' _ {} \; 2>/dev/null || true
   stop_apps
   find "$STATE" -maxdepth 1 -type f -exec cp {} "$DIAGNOSTICS_DIR"/ \;
   for f in "$RUNNER_TEMP"/web-old-host-*; do [ ! -f "$f" ] || cp "$f" "$DIAGNOSTICS_DIR"/; done

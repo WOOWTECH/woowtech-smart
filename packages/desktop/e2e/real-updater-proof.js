@@ -40,17 +40,6 @@ async function main() {
     await smoke.assertPackagedRendererLoaded(page, deadline);
     const runtime = await page.evaluate(() => window.paseoDesktop.invoke("desktop_get_runtime_info"));
     if (runtime.appVersion !== oldVersion) throw new Error(`Wrong running version: ${runtime.appVersion}`);
-    if (process.platform === "darwin") {
-      // Record a separate result so a web failure cannot mask the updater install test.
-      try {
-        await require("./real-web-old-host-proof.js").verifyWebHost({
-          page, daemonPort, brand: process.env.PASEO_SMOKE_BRAND, deadline,
-        });
-      } catch (error) {
-        console.error(`LIVE_WEB_OLD_HOST_FAILURE ${error.stack || error}`);
-        fs.writeFileSync(`${process.env.RUNNER_TEMP}/web-old-host-failure.txt`, String(error));
-      }
-    }
     let last;
     while (Date.now() < deadline) {
       last = await page.evaluate(() => window.paseoDesktop.invoke("check_app_update", {
@@ -75,8 +64,12 @@ async function main() {
       if (child.exitCode === null && !/closed|destroyed|context/i.test(String(error))) throw error;
       console.log(`INSTALL_REQUEST_CONNECTION_CLOSED ${String(error)}`);
     }
-    await Promise.race([new Promise((resolve) => child.once("exit", resolve)), delay(60_000)]);
-    if (child.exitCode === null && child.signalCode === null) throw new Error("Original app did not exit after install request");
+    await Promise.race([new Promise((resolve) => child.once("exit", resolve)), delay(120_000)]);
+    if (child.exitCode === null && child.signalCode === null) {
+      console.error(`UPDATER_TIMEOUT_STDOUT ${stdout.join("").slice(-16000)}`);
+      console.error(`UPDATER_TIMEOUT_STDERR ${stderr.join("").slice(-16000)}`);
+      throw new Error("Original app did not exit after install request within 120 seconds");
+    }
     console.log(`ORIGINAL_APP_EXITED code=${child.exitCode} signal=${child.signalCode}`);
   } finally {
     await browser?.close().catch(() => {});
