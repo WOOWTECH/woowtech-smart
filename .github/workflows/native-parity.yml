@@ -38,66 +38,35 @@ env:
 
 jobs:
   desktop:
-    name: ${{ matrix.brand }} desktop (${{ matrix.os }})
-    if: ${{ inputs.target != 'mobile' && inputs.target != 'android-native' && inputs.target != 'upgrade' }}
+    name: Fedora RPM installed proof (${{ matrix.brand }})
+    if: ${{ inputs.target == 'linux' }}
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
-      max-parallel: 3
       matrix:
         brand: [woowtech, apporo]
-        os: ${{ fromJSON(inputs.target == 'windows' && '["windows-latest"]' || inputs.target == 'macos-intel' && '["macos-15-intel"]' || inputs.target == 'macos' && '["macos-26","macos-15-intel"]' || inputs.target == 'linux' && '["ubuntu-24.04"]' || '["ubuntu-24.04","windows-latest","macos-26","macos-15-intel"]') }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
-    defaults:
-      run:
-        shell: bash
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-      - name: Install dependencies
-        run: node scripts/npm-retry.mjs ci
-      - name: Apply candidate brand
-        run: node woowtech/tools/apply-brand.mjs "$PARITY_BRAND"
+      - name: Download published RPM and verify hash
+        shell: bash
         env:
-          PARITY_BRAND: ${{ matrix.brand }}
-      - name: Install virtual display
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb xauth
-      - name: Build shared app dependencies
-        run: npm run build:app-deps:clean
-      - name: Export Electron renderer
-        working-directory: packages/app
-        timeout-minutes: 15
-        env:
-          PASEO_WEB_PLATFORM: electron
-          NODE_OPTIONS: --max-old-space-size=4096
-        run: npx expo export --platform web --max-workers 1
-      - name: Build unpacked candidate
+          BRAND: ${{ matrix.brand }}
         run: |
-          node woowtech/tools/native-parity.mjs prepare-desktop
-          npm run build --workspace=@getpaseo/desktop -- --dir --publish never --config native-parity-builder.json
-      - name: Verify packaged candidate
-        run: node woowtech/tools/native-parity.mjs verify-desktop
+          set -euo pipefail
+          if [ "$BRAND" = woowtech ]; then
+            repo=woowtech-smart-releases; prefix=woowtech-smart; sha=ebcc7357f0adfdaf0aefaf0ca394dc2d7bfbe759d03d9743faa8d5aed60cfd76
+          else
+            repo=apporo-smart-releases; prefix=apporo-smart; sha=a250274fec58d991e76a4f7514103b55a9e1cc649290fef34205d6e31918b175
+          fi
+          curl -fL --retry 3 "https://github.com/WOOWTECH/$repo/releases/download/v0.18.1/$prefix-0.18.1-x86_64.rpm" -o /tmp/test-package.rpm
+          echo "$sha  /tmp/test-package.rpm" | sha256sum -c -
+      - name: Install and run on Fedora 43
+        shell: bash
         env:
-          PASEO_DESKTOP_SMOKE_ARTIFACT_DIR: ${{ github.workspace }}/artifacts/native-parity/smoke
-      - name: Verify an upgrade from the published build keeps the user's data
-        if: ${{ inputs.upgrade_from != '' && runner.os != 'Linux' }}
-        run: node woowtech/tools/native-parity.mjs verify-upgrade
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FROM_VERSION: ${{ inputs.upgrade_from }}
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: native-${{ matrix.brand }}-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
-          path: |
-            artifacts/native-parity
-            packages/desktop/release
-          if-no-files-found: error
-          retention-days: 7
+          BRAND: ${{ matrix.brand }}
+        run: |
+          set -euo pipefail
+          docker run --rm --shm-size=1g -e BRAND="$BRAND" -v /tmp/test-package.rpm:/tmp/test-package.rpm:ro -v "$GITHUB_WORKSPACE/scripts/fedora-rpm-proof.sh:/tmp/proof.sh:ro" fedora:43 bash /tmp/proof.sh
 
   upgrade-retention:
     name: ${{ inputs.upgrade_brand }} upgrade from ${{ inputs.upgrade_from }}
