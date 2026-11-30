@@ -160,26 +160,32 @@ function Save-Screen($name) {
 }
 Save-Screen '${prefix}-before.png'
 $root = [System.Windows.Automation.AutomationElement]::RootElement
-$top = $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
-$chromeIds = @(Get-Process chrome -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
-$names = @(); $clicked = $false
-foreach ($w in $top) {
-  if ($chromeIds -notcontains $w.Current.ProcessId) { continue }
-  $all = $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-  foreach ($el in $all) {
-    try {
-      $name = $el.Current.Name
-      if ($name -match 'local network|loopback|allow|block|permission') { $names += ("{0}|{1}|{2}" -f $name,$el.Current.ControlType.ProgrammaticName,$el.Current.AutomationId) }
-      if (-not $clicked -and $name -in @('Allow','Allow this time','Allow while visiting the site')) {
-        $pattern = $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
-        $pattern.Invoke(); $clicked = $true
-      }
-    } catch {}
+$names = @(); $clickCount = 0
+for ($round = 0; $round -lt 4; $round++) {
+  $found = $false
+  $top = $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
+  $chromeIds = @(Get-Process chrome -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+  foreach ($w in $top) {
+    if ($chromeIds -notcontains $w.Current.ProcessId) { continue }
+    $all = $w.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($el in $all) {
+      try {
+        $name = $el.Current.Name
+        if ($name -match 'local network|loopback|allow|block|permission') { $names += ("{0}|{1}|{2}" -f $name,$el.Current.ControlType.ProgrammaticName,$el.Current.AutomationId) }
+        if ($name -in @('Allow','Allow this time','Allow while visiting the site') -and -not $el.Current.IsOffscreen) {
+          $pattern = $el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+          $pattern.Invoke(); $found = $true; $clickCount++; break
+        }
+      } catch {}
+    }
+    if ($found) { break }
   }
+  if (-not $found) { break }
+  Start-Sleep -Seconds 2
 }
 Start-Sleep -Seconds 2
 Save-Screen '${prefix}-after.png'
-@{names=@($names | Select-Object -Unique | Select-Object -First 50); clicked=$clicked} | ConvertTo-Json -Compress
+@{names=@($names | Select-Object -Unique | Select-Object -First 50); clicked=($clickCount -gt 0); clickCount=$clickCount} | ConvertTo-Json -Compress
 `;
     try {
       out.nativeUi = JSON.parse(
