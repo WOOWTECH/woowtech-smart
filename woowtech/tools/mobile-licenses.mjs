@@ -372,7 +372,11 @@ function catalogContext(current) {
   for (const entry of current.entries.filter((item) => kindOf(item) === "maven")) {
     for (const license of entry.licenses) {
       const key = (license.url ?? license.name).toLowerCase();
-      if (!mavenTexts.has(key)) mavenTexts.set(key, entry.documentIds);
+      const variants = mavenTexts.get(key) ?? new Map();
+      if (entry.documentIds.length > 0) {
+        variants.set(JSON.stringify([...entry.documentIds].sort()), entry.documentIds);
+      }
+      mavenTexts.set(key, variants);
     }
   }
   return {
@@ -405,17 +409,51 @@ function jsEntry(pkg, ctx) {
   return { id, name: pkg.name, version: pkg.version, platforms, licenses, documentIds };
 }
 
+function reviewMavenTexts(component, ctx, id, documentIds, own, reviewed, knownByLicense) {
+  if (documentIds.length === 0) {
+    ctx.review.push(`${id}: no known license text (${component.licenseSource})`);
+  } else if (
+    own.length === 0 &&
+    reviewed.length === 0 &&
+    knownByLicense.some((texts) => texts.length === 0)
+  ) {
+    ctx.review.push(`${id}: some declared licenses have no unambiguous text`);
+  }
+}
+
 function mavenEntry(component, ctx) {
   const id = `maven:${component.name}:${component.version}`;
   const previous = ctx.byName.get(`maven:${component.name}`);
-  const known = component.licenses.flatMap(
-    (license) => ctx.mavenTexts.get((license.url ?? license.name).toLowerCase()) ?? [],
-  );
+  const knownByLicense = component.licenses.map((license) => {
+    const variants = ctx.mavenTexts.get((license.url ?? license.name).toLowerCase());
+    return variants?.size === 1 ? [...variants.values()][0] : [];
+  });
+  const known = knownByLicense.flat();
   const own = (component.notices ?? []).map((text) => ctx.documentFor(text));
-  let documentIds = own.length > 0 ? own : [...new Set(known)];
-  if (documentIds.length === 0 && previous) documentIds = previous.documentIds;
-  if (documentIds.length === 0)
-    ctx.review.push(`${id}: no known license text (${component.licenseSource})`);
+  // A shared license URL does not identify a component's copyright notice. Keep its reviewed
+  // text when the version and declared licenses have not changed; fresh package notices win.
+  const licenseKeys = (licenses) =>
+    licenses.map(({ name, url }) => `${name.trim()}\n${url ?? ""}`).sort();
+  const sameLicenses =
+    previous &&
+    component.licenses.length > 0 &&
+    JSON.stringify(licenseKeys(previous.licenses)) ===
+      JSON.stringify(licenseKeys(component.licenses));
+  const reviewed =
+    sameLicenses && previous.version === component.version && previous.documentIds.length > 0
+      ? previous.documentIds
+      : [];
+  let documentIds = [...new Set(known)];
+  if (reviewed.length > 0) documentIds = reviewed;
+  if (own.length > 0) documentIds = own;
+  if (
+    documentIds.length === 0 &&
+    previous?.version === component.version &&
+    (component.licenses.length === 0 || sameLicenses)
+  ) {
+    documentIds = previous.documentIds;
+  }
+  reviewMavenTexts(component, ctx, id, documentIds, own, reviewed, knownByLicense);
   const licenses = component.licenses.length > 0 ? component.licenses : (previous?.licenses ?? []);
   if (licenses.some(({ name }) => needsLook(name))) ctx.review.push(`${id}: license needs a look`);
   return {
