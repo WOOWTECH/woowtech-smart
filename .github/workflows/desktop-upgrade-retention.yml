@@ -126,7 +126,7 @@ jobs:
           TO_VERSION: ${{ inputs.to_version }}
           CANDIDATE_RUN: ${{ inputs.candidate_run }}
           CANDIDATE_ARTIFACT: ${{ inputs.candidate_artifact }}
-          PASEO_AUTOMATIC_QUIT_PROOF: "1"
+          PASEO_AUTOMATIC_QUIT_PROOF: "0"
         run: |
           & ./packages/desktop/scripts/woowtech-windows-upgrade-retention.ps1 `
             -Brand $env:BRAND -AppName $env:APP_NAME -ArtifactPrefix $env:ARTIFACT_PREFIX `
@@ -146,7 +146,8 @@ jobs:
           TO_VERSION: ${{ inputs.to_version }}
           SOURCE_ROOT: ${{ github.workspace }}
           DIAGNOSTICS_DIR: ${{ runner.temp }}/upgrade-diagnostics
-          PASEO_AUTOMATIC_QUIT_PROOF: "1"
+          PASEO_AUTOMATIC_QUIT_PROOF: "0"
+          PASEO_PROOF_STRESS_CHECK: "1"
         run: ./packages/desktop/scripts/woowtech-macos-upgrade-retention.sh
       - name: Upload the data snapshots and report
         if: always()

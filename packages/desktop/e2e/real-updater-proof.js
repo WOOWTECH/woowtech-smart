@@ -8,21 +8,21 @@ const { spawn } = require("node:child_process");
 const { setTimeout: delay } = require("node:timers/promises");
 const smoke = require("./packaged-app-smoke.js");
 
-async function updateRunningApp({ page, child, stdout, stderr }) {
-  const oldVersion = process.env.FROM_VERSION;
-  const newVersion = process.env.TO_VERSION;
-  if (process.env.CI !== "true" || !process.env.RUNNER_TEMP || !oldVersion || !newVersion) {
-    throw new Error("Run only on a disposable CI runner with explicit versions");
-  }
+async function waitForReady(page, oldVersion, newVersion) {
   const deadline = Date.now() + 10 * 60_000;
   const runtime = await page.evaluate(() => window.paseoDesktop.invoke("desktop_get_runtime_info"));
-  if (runtime.appVersion !== oldVersion) throw new Error(`Wrong running version: ${runtime.appVersion}`);
+  if (runtime.appVersion !== oldVersion)
+    throw new Error(`Wrong running version: ${runtime.appVersion}`);
   let last;
   while (Date.now() < deadline) {
-    last = await page.evaluate(() => window.paseoDesktop.invoke("check_app_update", {
-      releaseChannel: "stable", intent: "manual",
-    }));
-    if (last.currentVersion !== oldVersion) throw new Error(`Unexpected current version: ${last.currentVersion}`);
+    last = await page.evaluate(() =>
+      window.paseoDesktop.invoke("check_app_update", {
+        releaseChannel: "stable",
+        intent: "manual",
+      }),
+    );
+    if (last.currentVersion !== oldVersion)
+      throw new Error(`Unexpected current version: ${last.currentVersion}`);
     if (last.hasUpdate && last.readyToInstall && last.latestVersion === newVersion) break;
     if (last.errorMessage) console.log(`UPDATE_CHECK_ERROR: ${last.errorMessage}`);
     await delay(5000);
@@ -30,10 +30,31 @@ async function updateRunningApp({ page, child, stdout, stderr }) {
   if (!last?.readyToInstall || last.latestVersion !== newVersion) {
     throw new Error(`Updater did not prepare target: ${JSON.stringify(last)}`);
   }
+}
+
+async function updateRunningApp({ page, child, stdout, stderr }) {
+  const oldVersion = process.env.FROM_VERSION;
+  const newVersion = process.env.TO_VERSION;
+  if (process.env.CI !== "true" || !process.env.RUNNER_TEMP || !oldVersion || !newVersion) {
+    throw new Error("Run only on a disposable CI runner with explicit versions");
+  }
+  await waitForReady(page, oldVersion, newVersion);
   console.log(`UPDATE_READY old=${oldVersion} target=${newVersion} pid=${child.pid}`);
   fs.writeFileSync(`${process.env.RUNNER_TEMP}/updater-original-pid.txt`, String(child.pid));
+  if (process.env.PASEO_PROOF_STRESS_CHECK === "1") {
+    await page.evaluate(() => {
+      for (let i = 0; i < 2; i++) {
+        window.paseoDesktop
+          .invoke("check_app_update", { releaseChannel: "stable", intent: "manual" })
+          .catch(() => {});
+      }
+    });
+    console.log("STRESS_CHECK_STARTED two intentionally overlapping manual checks");
+  }
   try {
-    const result = await page.evaluate(() => window.paseoDesktop.invoke("install_app_update", { releaseChannel: "stable" }));
+    const result = await page.evaluate(() =>
+      window.paseoDesktop.invoke("install_app_update", { releaseChannel: "stable" }),
+    );
     console.log(`INSTALL_REQUEST_RESULT ${JSON.stringify(result)}`);
     if (result && result.installed === false) throw new Error(`Install refused: ${result.message}`);
   } catch (error) {
@@ -76,48 +97,25 @@ async function main() {
   let browser;
   try {
     browser = await smoke.connectToPackagedApp({
-      child, cdpPort, stdout, stderr, deadline,
-      userData: process.env.RUNNER_TEMP, daemonHome: process.env.RUNNER_TEMP,
+      child,
+      cdpPort,
+      stdout,
+      stderr,
+      deadline,
+      userData: process.env.RUNNER_TEMP,
+      daemonHome: process.env.RUNNER_TEMP,
     });
     const page = await smoke.waitForPackagedAppPage(browser, deadline);
     await smoke.assertPackagedRendererLoaded(page, deadline);
-    const runtime = await page.evaluate(() => window.paseoDesktop.invoke("desktop_get_runtime_info"));
-    if (runtime.appVersion !== oldVersion) throw new Error(`Wrong running version: ${runtime.appVersion}`);
-    let last;
-    while (Date.now() < deadline) {
-      last = await page.evaluate(() => window.paseoDesktop.invoke("check_app_update", {
-        releaseChannel: "stable", intent: "manual",
-      }));
-      if (last.currentVersion !== oldVersion) throw new Error(`Unexpected current version: ${last.currentVersion}`);
-      if (last.hasUpdate && last.readyToInstall && last.latestVersion === newVersion) break;
-      if (last.errorMessage) console.log(`UPDATE_CHECK_ERROR: ${last.errorMessage}`);
-      await delay(5000);
-    }
-    if (!last?.readyToInstall || last.latestVersion !== newVersion) {
-      throw new Error(`Updater did not prepare target: ${JSON.stringify(last)}`);
-    }
-    console.log(`UPDATE_READY old=${oldVersion} target=${newVersion} pid=${child.pid}`);
-    fs.writeFileSync(`${process.env.RUNNER_TEMP}/updater-original-pid.txt`, String(child.pid));
-    // The IPC connection can close before its promise resolves because the app quits to install.
-    try {
-      const result = await page.evaluate(() => window.paseoDesktop.invoke("install_app_update", { releaseChannel: "stable" }));
-      console.log(`INSTALL_REQUEST_RESULT ${JSON.stringify(result)}`);
-      if (result && result.installed === false) throw new Error(`Install refused: ${result.message}`);
-    } catch (error) {
-      if (child.exitCode === null && !/closed|destroyed|context/i.test(String(error))) throw error;
-      console.log(`INSTALL_REQUEST_CONNECTION_CLOSED ${String(error)}`);
-    }
-    await Promise.race([new Promise((resolve) => child.once("exit", resolve)), delay(120_000)]);
-    if (child.exitCode === null && child.signalCode === null) {
-      console.error(`UPDATER_TIMEOUT_STDOUT ${stdout.join("").slice(-16000)}`);
-      console.error(`UPDATER_TIMEOUT_STDERR ${stderr.join("").slice(-16000)}`);
-      throw new Error("Original app did not exit after install request within 120 seconds");
-    }
-    console.log(`ORIGINAL_APP_EXITED code=${child.exitCode} signal=${child.signalCode}`);
+    await updateRunningApp({ page, child, stdout, stderr });
   } finally {
     await browser?.close().catch(() => {});
     if (child.exitCode === null && child.signalCode === null) child.kill();
   }
 }
-if (require.main === module) main().catch((error) => { console.error(error.stack || error); process.exitCode = 1; });
+if (require.main === module)
+  main().catch((error) => {
+    console.error(error.stack || error);
+    process.exitCode = 1;
+  });
 module.exports = { updateRunningApp };
