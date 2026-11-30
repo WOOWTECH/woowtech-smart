@@ -358,6 +358,10 @@ export function createAppUpdateService(deps: AppUpdateServiceDeps): AppUpdateSer
       onUpdateAvailable(info) {
         const alreadyReady = downloadedUpdateVersion === info.version;
         cachedUpdateInfo = info;
+        // electron-updater starts an automatic download immediately after this callback.
+        // Re-downloading an already staged Mac update replaces its Squirrel proxy and can
+        // interrupt an install that is handing off to the native updater.
+        if (alreadyReady) deps.runtime.setAutoDownload?.(false);
         if (!alreadyReady) setStagedUpdate(null);
         if (!alreadyReady && currentAutoDownload && preparingUpdateVersion === null) {
           preparingUpdateVersion = info.version;
