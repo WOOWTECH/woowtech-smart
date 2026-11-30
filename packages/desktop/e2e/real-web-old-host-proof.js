@@ -36,6 +36,8 @@ async function verifyWebHost({ page, daemonPort, brand, deadline }) {
     await context.addInitScript((value) => {
       localStorage.setItem("@paseo:daemon-registry", JSON.stringify(value));
     }, registry);
+    await context.grantPermissions(["local-network-access"], { origin: site });
+    meta.permission = "local-network-access granted for this isolated origin";
     const web = await context.newPage();
     web.on("websocket", (ws) => {
       if (!ws.url().includes(endpoint)) return;
@@ -54,11 +56,12 @@ async function verifyWebHost({ page, daemonPort, brand, deadline }) {
     await web.goto(site, { waitUntil: "domcontentloaded", timeout: 60_000 });
     await web.waitForSelector("#root", { timeout: 60_000 });
     const webDeadline = Date.now() + 90_000;
-    while (Date.now() < webDeadline && !meta.frames.some((f) => f.event === "framereceived" && f.status === "server_info")) {
+    const required = ["project.list.response", "fetch_workspaces_response", "fetch_agents_response"];
+    while (Date.now() < webDeadline && !required.every((name) => meta.frames.some((f) => f.event === "framereceived" && f.messageType === name))) {
       await new Promise((r) => setTimeout(r, 1000));
     }
     meta.visibleText = (await web.locator("body").innerText()).slice(0, 1200);
-    meta.ok = meta.frames.some((f) => f.event === "framereceived" && f.status === "server_info");
+    meta.ok = meta.frames.some((f) => f.event === "framereceived" && f.status === "server_info") && required.every((name) => meta.frames.some((f) => f.event === "framereceived" && f.messageType === name));
     await web.screenshot({ path: `${process.env.RUNNER_TEMP}/web-old-host-${brand}.png` });
     if (!meta.ok) throw new Error("The live web app did not receive server_info from the local old host");
     console.log(`LIVE_WEB_OLD_HOST_CONNECTED brand=${brand} daemon=${status.version} htmlSha256=${meta.htmlSha256}`);

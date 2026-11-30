@@ -65,8 +65,9 @@ installed_version() {
 install_from_dmg "$(download_published_dmg "$FROM_VERSION")"
 [ "$(installed_version)" = "$FROM_VERSION" ] || { echo "Installed $(installed_version) instead of $FROM_VERSION" >&2; exit 1; }
 echo "Previous build $FROM_VERSION installed at $APP"
-node "$CHECK" --phase seed --app "$APP" --state "$STATE" --real-dirs --label "$FROM_VERSION"
+PASEO_PROOF_KILL_SEED=1 node "$CHECK" --phase seed --app "$APP" --state "$STATE" --real-dirs --label "$FROM_VERSION"
 stop_apps
+[[ "$(installed_version)" == "$FROM_VERSION" ]] || { echo 'Old app updated during seed; no updater proof' >&2; exit 1; }
 
 # This branch is only for disposable CI runners: ask the old app's own updater to install.
 [[ "${CI:-}" == true && -n "${RUNNER_TEMP:-}" && -z "$CANDIDATE_APP" ]] || { echo 'Disposable published-to-published CI only' >&2; exit 1; }

@@ -594,7 +594,15 @@ async function runPhase(args) {
     throw error;
   } finally {
     // Quit the app first: it manages its daemon and would start another one behind our stop.
-    await closeApp(session);
+    if (args.phase === "seed" && process.env.PASEO_PROOF_KILL_SEED === "1") {
+      // Disposable updater proof: 0.10.2 may auto-install on graceful quit. Preserve the seeded
+      // data after its explicit flush while leaving the old app in place for the updater test.
+      smoke.terminateChild(session.child, "SIGKILL");
+      await smoke.waitForChildExit(session.child, APP_EXIT_TIMEOUT_MS);
+      smoke.releaseChildHandles(session.child);
+    } else {
+      await closeApp(session);
+    }
     if (!args.leaveDaemon) {
       await smoke.stopCliDaemon({ appPath, env: session.env }).catch((error) => {
         console.warn(`Upgrade retention: daemon stop failed: ${error.message}`);
