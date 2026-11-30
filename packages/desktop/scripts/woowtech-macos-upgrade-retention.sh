@@ -70,6 +70,19 @@ install_from_dmg "$(download_published_dmg "$FROM_VERSION")"
 echo "Previous build $FROM_VERSION installed at $APP"
 # This branch is only for disposable CI runners: ask the old app's own updater to install.
 [[ "${CI:-}" == true && -n "${RUNNER_TEMP:-}" && -z "$CANDIDATE_APP" ]] || { echo 'Disposable published-to-published CI only' >&2; exit 1; }
+if [[ "${PASEO_AUTOMATIC_QUIT_PROOF:-}" == 1 ]]; then
+  PASEO_PROOF_AUTOMATIC_QUIT=1 node "$CHECK" --phase seed --app "$APP" --state "$STATE" --real-dirs --label "$FROM_VERSION"
+  deadline=$(( $(date +%s) + 300 ))
+  while (( $(date +%s) < deadline )); do
+    current=$(installed_version 2>/dev/null || true)
+    [[ "$current" == "$TO_VERSION" ]] && break
+    sleep 3
+  done
+  [[ "$current" == "$TO_VERSION" ]] || { echo "Automatic quit did not install $TO_VERSION; current=$current" >&2; exit 1; }
+  echo "AUTOMATIC_QUIT_INSTALL_PASS old=$FROM_VERSION new=$current"
+  node "$CHECK" --phase verify --app "$APP" --state "$STATE" --real-dirs --expect-version "$TO_VERSION" --label "$FROM_VERSION"
+  exit 0
+fi
 PASEO_PROOF_UPDATE_SEED=1 node "$CHECK" --phase seed --app "$APP" --state "$STATE" --real-dirs --label "$FROM_VERSION"
 old_pid=$(cat "$RUNNER_TEMP/updater-original-pid.txt")
 deadline=$(( $(date +%s) + 300 ))

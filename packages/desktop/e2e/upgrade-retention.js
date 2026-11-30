@@ -490,6 +490,45 @@ async function readNotificationSwitchesFromUi(page, stateDir) {
   }
 }
 
+async function runSeedProof(session) {
+  if (process.env.PASEO_PROOF_UPDATE_SEED === "1") {
+    await require("./real-updater-proof.js").updateRunningApp(session);
+  }
+  if (process.env.PASEO_PROOF_AUTOMATIC_QUIT !== "1") return;
+  if (process.env.CI !== "true" || !process.env.RUNNER_TEMP) {
+    throw new Error("Automatic update proof requires a disposable CI runner");
+  }
+  const automaticDeadline = Date.now() + 180_000;
+  while (
+    Date.now() < automaticDeadline &&
+    !session.stdout.join("").includes("[auto-updater] update downloaded")
+  ) {
+    await delay(1000);
+  }
+  if (!session.stdout.join("").includes("[auto-updater] update downloaded")) {
+    throw new Error("Automatic update was not downloaded within 180 seconds");
+  }
+  console.log("AUTOMATIC_UPDATE_DOWNLOADED without invoking manual update check");
+}
+
+async function cleanUpPhase({ args, session, appPath }) {
+  if (args.phase === "seed" && process.env.PASEO_PROOF_KILL_SEED === "1") {
+    smoke.terminateChild(session.child, "SIGKILL");
+    await smoke.waitForChildExit(session.child, APP_EXIT_TIMEOUT_MS);
+    smoke.releaseChildHandles(session.child);
+  } else {
+    await closeApp(session);
+  }
+  const updateProof =
+    args.phase === "seed" &&
+    (process.env.PASEO_PROOF_UPDATE_SEED === "1" || process.env.PASEO_PROOF_AUTOMATIC_QUIT === "1");
+  if (!args.leaveDaemon && !updateProof) {
+    await smoke.stopCliDaemon({ appPath, env: session.env }).catch((error) => {
+      console.warn(`Upgrade retention: daemon stop failed: ${error.message}`);
+    });
+  }
+}
+
 async function runPhase(args) {
   const appPath = path.resolve(args.app);
   const phase = args.phase;
@@ -543,9 +582,7 @@ async function runPhase(args) {
       console.log(
         `Upgrade retention: seeded ${Object.keys(taken.storage).length} app storage keys; daemon ${taken.daemon.version} server ${taken.daemon.serverId}`,
       );
-      if (process.env.PASEO_PROOF_UPDATE_SEED === "1") {
-        await require("./real-updater-proof.js").updateRunningApp(session);
-      }
+      await runSeedProof(session);
     } else {
       const seed = JSON.parse(fs.readFileSync(path.join(args.state, "seed-snapshot.json"), "utf8"));
       const { checks, missingKeys } = compare({
@@ -596,21 +633,7 @@ async function runPhase(args) {
     );
     throw error;
   } finally {
-    // Quit the app first: it manages its daemon and would start another one behind our stop.
-    if (args.phase === "seed" && process.env.PASEO_PROOF_KILL_SEED === "1") {
-      // Disposable updater proof: 0.10.2 may auto-install on graceful quit. Preserve the seeded
-      // data after its explicit flush while leaving the old app in place for the updater test.
-      smoke.terminateChild(session.child, "SIGKILL");
-      await smoke.waitForChildExit(session.child, APP_EXIT_TIMEOUT_MS);
-      smoke.releaseChildHandles(session.child);
-    } else {
-      await closeApp(session);
-    }
-    if (!args.leaveDaemon && !(args.phase === "seed" && process.env.PASEO_PROOF_UPDATE_SEED === "1")) {
-      await smoke.stopCliDaemon({ appPath, env: session.env }).catch((error) => {
-        console.warn(`Upgrade retention: daemon stop failed: ${error.message}`);
-      });
-    }
+    await cleanUpPhase({ args, session, appPath });
   }
   return report;
 }

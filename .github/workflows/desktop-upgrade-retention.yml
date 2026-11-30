@@ -145,6 +145,7 @@ jobs:
           TO_VERSION: ${{ inputs.to_version }}
           SOURCE_ROOT: ${{ github.workspace }}
           DIAGNOSTICS_DIR: ${{ runner.temp }}/upgrade-diagnostics
+          PASEO_AUTOMATIC_QUIT_PROOF: "1"
         run: ./packages/desktop/scripts/woowtech-macos-upgrade-retention.sh
       - name: Upload the data snapshots and report
         if: always()
