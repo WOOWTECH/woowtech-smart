@@ -133,6 +133,7 @@ jobs:
           CANDIDATE_RUN: ${{ inputs.candidate_run }}
           CANDIDATE_ARTIFACT: ${{ inputs.candidate_artifact }}
           PASEO_AUTOMATIC_QUIT_PROOF: "1"
+          PASEO_REAL_HOST_PROOF: "1"
         run: |
           & ./packages/desktop/scripts/woowtech-windows-upgrade-retention.ps1 `
             -Brand $env:BRAND -AppName $env:APP_NAME -ArtifactPrefix $env:ARTIFACT_PREFIX `
@@ -167,5 +168,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: browser-permission-${{ inputs.brand }}
-          path: ${{ runner.temp }}/browser-permission*
+          path: |
+            ${{ runner.temp }}/browser-permission*
+            ${{ runner.temp }}/browser-real-host*
           if-no-files-found: warn

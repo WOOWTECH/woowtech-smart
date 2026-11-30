@@ -490,7 +490,10 @@ async function readNotificationSwitchesFromUi(page, stateDir) {
   }
 }
 
-async function runSeedProof(session) {
+async function runSeedProof(session, daemon) {
+  if (process.env.PASEO_REAL_HOST_PROOF === "1") {
+    await require("./browser-permission-proof.js").main({ realHost: daemon });
+  }
   if (process.env.PASEO_PROOF_UPDATE_SEED === "1") {
     await require("./real-updater-proof.js").updateRunningApp(session);
   }
@@ -542,6 +545,18 @@ async function runPhase(args) {
   if (phase === "seed" && !fs.existsSync(path.join(daemonHome, "config.json"))) {
     fs.mkdirSync(daemonHome, { recursive: true });
     smoke.configureIsolatedDaemonHome(daemonHome, `127.0.0.1:${meta.port}`);
+    if (process.env.PASEO_REAL_HOST_PROOF === "1") {
+      const configPath = path.join(daemonHome, "config.json");
+      const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
+      config.daemon.cors = {
+        allowedOrigins: [
+          process.env.PASEO_SMOKE_BRAND === "apporo"
+            ? "https://smart.apporo.ai"
+            : "https://smart.woowtech.io",
+        ],
+      };
+      fs.writeFileSync(configPath, JSON.stringify(config));
+    }
   }
   const session = await launchApp({ appPath, args, daemonHome, port: meta.port });
   let report;
@@ -582,7 +597,7 @@ async function runPhase(args) {
       console.log(
         `Upgrade retention: seeded ${Object.keys(taken.storage).length} app storage keys; daemon ${taken.daemon.version} server ${taken.daemon.serverId}`,
       );
-      await runSeedProof(session);
+      await runSeedProof(session, daemon);
     } else {
       const seed = JSON.parse(fs.readFileSync(path.join(args.state, "seed-snapshot.json"), "utf8"));
       const { checks, missingKeys } = compare({

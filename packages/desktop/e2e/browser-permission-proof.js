@@ -9,52 +9,51 @@ const { chromium } = require("playwright");
 const { WebSocketServer } = require("ws");
 const { setTimeout: delay } = require("node:timers/promises");
 
-async function main() {
-  if (process.env.CI !== "true" || process.platform !== "win32" || !process.env.RUNNER_TEMP) {
-    throw new Error("Disposable Windows CI only");
-  }
-  const site =
-    process.env.PASEO_SMOKE_BRAND === "apporo"
-      ? "https://smart.apporo.ai"
-      : "https://smart.woowtech.io";
-  const server = http.createServer();
-  const wss = new WebSocketServer({ server });
-  let connections = 0;
-  wss.on("connection", (socket) => {
-    connections++;
-    socket.close();
-  });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const port = server.address().port;
-  const out = {
-    site,
-    port,
-    browser: "Google Chrome headed",
-    kind: "synthetic loopback server; actual site origin",
-  };
-  const browser = await chromium.launch({
-    channel: "chrome",
-    headless: false,
-    args: ["--force-renderer-accessibility"],
-  });
-  try {
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    await page.goto(site, { waitUntil: "domcontentloaded", timeout: 60_000 });
-    async function permissions() {
-      return page.evaluate(async () => {
-        const states = {};
-        for (const name of ["loopback-network", "local-network"]) {
-          try {
-            states[name] = (await navigator.permissions.query({ name })).state;
-          } catch (e) {
-            states[name] = String(e);
+function watchRealHost(page, realHost, port, out, onConnection) {
+  if (realHost) {
+    out.receivedServerInfo = false;
+    page.on("websocket", (ws) => {
+      if (!ws.url().includes(`:${port}`)) return;
+      ws.on("framereceived", ({ payload }) => {
+        try {
+          const frame = JSON.parse(typeof payload === "string" ? payload : payload.toString());
+          const message = frame.message || frame;
+          if (message.payload?.status === "server_info") {
+            out.receivedServerInfo = true;
+            out.daemonVersion = message.payload?.version;
+            onConnection();
           }
-        }
-        return states;
+        } catch {}
       });
-    }
-    out.permissionBefore = await permissions();
+    });
+  }
+}
+
+async function beginConnection(page, realHost, port) {
+  if (realHost) {
+    await page.evaluate(
+      ({ serverId, targetPort }) => {
+        const endpoint = `localhost:${targetPort}`;
+        const id = `direct:${endpoint}`;
+        const now = new Date().toISOString();
+        localStorage.setItem(
+          "@paseo:daemon-registry",
+          JSON.stringify([
+            {
+              serverId,
+              label: "Isolated old host",
+              connections: [{ id, type: "directTcp", endpoint, useTls: false }],
+              preferredConnectionId: id,
+              createdAt: now,
+              updatedAt: now,
+            },
+          ]),
+        );
+      },
+      { serverId: realHost.serverId, targetPort: port },
+    );
+    await page.reload({ waitUntil: "domcontentloaded", timeout: 60000 });
+  } else
     await page.evaluate((p) => {
       document.title = "LOCAL NETWORK PERMISSION PROOF";
       const button = document.createElement("button");
@@ -73,9 +72,79 @@ async function main() {
       });
       document.body.appendChild(button);
     }, port);
-    await page.locator("#local-network-proof-trigger").click();
+  if (!realHost) await page.locator("#local-network-proof-trigger").click();
+}
+
+function assertDisposableRunner() {
+  if (process.env.CI !== "true" || process.platform !== "win32" || !process.env.RUNNER_TEMP) {
+    throw new Error("Disposable Windows CI only");
+  }
+}
+
+function permissionProofPassed(out, realHost, connections) {
+  return (
+    out.nativeUi?.clicked === true &&
+    out.permissionAfter["loopback-network"] === "granted" &&
+    connections > 0 &&
+    (!realHost || out.daemonVersion === "0.10.2")
+  );
+}
+
+async function main({ realHost } = {}) {
+  assertDisposableRunner();
+  const site =
+    process.env.PASEO_SMOKE_BRAND === "apporo"
+      ? "https://smart.apporo.ai"
+      : "https://smart.woowtech.io";
+  const server = realHost ? null : http.createServer();
+  const wss = server ? new WebSocketServer({ server }) : null;
+  let connections = 0;
+  wss?.on("connection", (socket) => {
+    connections++;
+    socket.close();
+  });
+  if (server) await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = realHost ? Number(realHost.listen.split(":").at(-1)) : server.address().port;
+  const prefix = realHost ? "browser-real-host" : "browser-permission";
+  const out = {
+    site,
+    port,
+    browser: "Google Chrome headed",
+    kind: realHost
+      ? "published 0.10.2 host; actual site connection"
+      : "synthetic loopback server; actual site origin",
+  };
+  const browser = await chromium.launch({
+    channel: "chrome",
+    headless: false,
+    args: ["--force-renderer-accessibility"],
+  });
+  try {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    watchRealHost(page, realHost, port, out, () => {
+      connections++;
+    });
+    await page.goto(site, { waitUntil: "domcontentloaded", timeout: 60_000 });
+    async function permissions() {
+      return page.evaluate(async () => {
+        const states = {};
+        for (const name of ["loopback-network", "local-network"]) {
+          try {
+            states[name] = (await navigator.permissions.query({ name })).state;
+          } catch (e) {
+            states[name] = String(e);
+          }
+        }
+        return states;
+      });
+    }
+    out.permissionBefore = await permissions();
+    await beginConnection(page, realHost, port);
     await delay(3000);
-    out.socketBeforeChoice = await page.evaluate(() => window.proofSocketState);
+    out.socketBeforeChoice = realHost
+      ? "app-managed"
+      : await page.evaluate(() => window.proofSocketState);
     // Inspect only this disposable runner's Chrome UI; invoke an actual native accessibility button.
     const ps = String.raw`
 Add-Type -AssemblyName UIAutomationClient
@@ -89,7 +158,7 @@ function Save-Screen($name) {
   $bmp.Save((Join-Path $env:RUNNER_TEMP $name),[System.Drawing.Imaging.ImageFormat]::Png)
   $g.Dispose(); $bmp.Dispose()
 }
-Save-Screen 'browser-permission-before.png'
+Save-Screen '${prefix}-before.png'
 $root = [System.Windows.Automation.AutomationElement]::RootElement
 $top = $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
 $chromeIds = @(Get-Process chrome -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
@@ -109,7 +178,7 @@ foreach ($w in $top) {
   }
 }
 Start-Sleep -Seconds 2
-Save-Screen 'browser-permission-after.png'
+Save-Screen '${prefix}-after.png'
 @{names=@($names | Select-Object -Unique | Select-Object -First 50); clicked=$clicked} | ConvertTo-Json -Compress
 `;
     try {
@@ -130,26 +199,25 @@ Save-Screen 'browser-permission-after.png'
     }
     await delay(10000);
     out.permissionAfter = await permissions();
-    out.socketAfterChoice = await page.evaluate(() => window.proofSocketState);
+    out.socketAfterChoice = realHost
+      ? "app-managed"
+      : await page.evaluate(() => window.proofSocketState);
     out.connections = connections;
-    out.pass =
-      out.nativeUi?.clicked === true &&
-      out.permissionAfter["loopback-network"] === "granted" &&
-      connections > 0;
+    out.pass = permissionProofPassed(out, realHost, connections);
     console.log("HEADED_BROWSER_PERMISSION_RESULT", JSON.stringify(out));
-    await page.screenshot({ path: `${process.env.RUNNER_TEMP}/browser-permission-page.png` });
-    if (!out.pass) process.exitCode = 1;
+    await page.screenshot({ path: `${process.env.RUNNER_TEMP}/${prefix}-page.png` });
+    if (!out.pass)
+      throw new Error(`Headed browser permission proof failed: ${JSON.stringify(out)}`);
   } finally {
-    fs.writeFileSync(
-      `${process.env.RUNNER_TEMP}/browser-permission.json`,
-      JSON.stringify(out, null, 2),
-    );
+    fs.writeFileSync(`${process.env.RUNNER_TEMP}/${prefix}.json`, JSON.stringify(out, null, 2));
     await browser.close();
-    wss.close();
-    server.close();
+    wss?.close();
+    server?.close();
   }
 }
-main().catch((error) => {
-  console.error(error.stack || error);
-  process.exitCode = 1;
-});
+if (require.main === module)
+  main().catch((error) => {
+    console.error(error.stack || error);
+    process.exitCode = 1;
+  });
+module.exports = { main };
