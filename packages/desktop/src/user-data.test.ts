@@ -11,8 +11,8 @@ import { expect, it } from "vitest";
 const require = createRequire(import.meta.url);
 const run = promisify(execFile);
 
-it.each(["forced", "worktree"] as const)(
-  "keeps startup and shutdown logs out of the default profile for %s isolation",
+it.each(["forced", "worktree", "default"] as const)(
+  "uses the expected startup and shutdown log destination for a %s profile",
   async (mode) => {
     const root = await mkdtemp(path.join(os.tmpdir(), "paseo-user-data-logs-"));
     try {
@@ -52,9 +52,14 @@ it.each(["forced", "worktree"] as const)(
         "utf8",
       );
       const compiled = path.join(root, "user-data.cjs");
+      // Resolve the real dependency from the temporary compiled module too.
+      const compilableSource = source.replace(
+        '"electron-log/main"',
+        JSON.stringify(require.resolve("electron-log/main")),
+      );
       await writeFile(
         compiled,
-        ts.transpileModule(source, {
+        ts.transpileModule(compilableSource, {
           compilerOptions: {
             module: ts.ModuleKind.CommonJS,
             target: ts.ScriptTarget.ES2022,
@@ -70,8 +75,16 @@ it.each(["forced", "worktree"] as const)(
       app.setPath("appData", ${JSON.stringify(appData)});
       app.setPath("userData", ${JSON.stringify(defaultUserData)});
       app.setAppLogsPath(${JSON.stringify(defaultLogs)});
-      require(${JSON.stringify(compiled)});
       const log = require(${JSON.stringify(require.resolve("electron-log/main"))});
+      // Keep a broken candidate safely inside the fixture on macOS too:
+      // electron-log's default ignores Electron's setAppLogsPath there.
+      const defaultResolver = () => ${JSON.stringify(sentinel)};
+      log.transports.file.resolvePathFn = defaultResolver;
+      require(${JSON.stringify(compiled)});
+      if (${JSON.stringify(mode)} === "default" &&
+          log.transports.file.resolvePathFn !== defaultResolver) {
+        throw new Error("Normal launch changed the existing log destination");
+      }
       log.info("isolated startup");
       app.on("will-quit", () => log.info("isolated shutdown"));
       app.whenReady().then(() => app.quit());
@@ -96,8 +109,13 @@ it.each(["forced", "worktree"] as const)(
           timeout: 15_000,
         },
       );
-      expect(await readFile(sentinel, "utf8")).toBe("original log sentinel\n");
-      const output = await readFile(path.join(isolatedUserData, "logs/main.log"), "utf8");
+      if (mode !== "default") {
+        expect(await readFile(sentinel, "utf8")).toBe("original log sentinel\n");
+      }
+      const output = await readFile(
+        mode === "default" ? sentinel : path.join(isolatedUserData, "logs/main.log"),
+        "utf8",
+      );
       expect(output).toContain("isolated startup");
       expect(output).toContain("isolated shutdown");
     } finally {

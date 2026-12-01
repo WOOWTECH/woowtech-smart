@@ -1,6 +1,7 @@
 import { app } from "electron";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import log from "electron-log/main";
 
 // In dev mode, detect git worktrees and isolate each instance so multiple
 // Electron windows can run side-by-side (separate userData = separate lock).
@@ -38,4 +39,11 @@ if (forcedUserDataDir) {
   } catch {
     devWorktreeName = null;
   }
+}
+
+if (forcedUserDataDir || devWorktreeName) {
+  // electron-log uses ~/Library/Logs/<appName> on macOS, independently of
+  // Electron's logs path. Set its destination before any application log.
+  const logsPath = app.getPath("logs");
+  log.transports.file.resolvePathFn = ({ fileName }) => path.join(logsPath, fileName);
 }
