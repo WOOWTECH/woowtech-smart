@@ -1,4 +1,5 @@
 import { mkdtemp, rm } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -220,6 +221,117 @@ const rolledOutUpdate = {
 };
 
 describe("app update service", () => {
+  it.each(["automatic", "manual"] as const)(
+    "keeps the staged update feed reachable during a concurrent %s check",
+    async (intent) => {
+      const runtime = new FakeAppUpdateRuntime();
+      const servers: Server[] = [];
+      let feedUrl = "";
+      const serveDownloadedUpdate = async () => {
+        const previous = servers.at(-1);
+        if (previous) await new Promise<void>((resolve) => previous.close(() => resolve()));
+        const server = createServer((_request, response) => response.end("staged update"));
+        servers.push(server);
+        await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+        const address = server.address();
+        if (!address || typeof address === "string") throw new Error("Expected a TCP address");
+        feedUrl = `http://127.0.0.1:${address.port}`;
+        runtime.finishUpdateDownload(rolledOutUpdate);
+      };
+      let announceHandoff!: () => void;
+      let finishHandoff!: () => void;
+      const handoffStarted = new Promise<void>((resolve) => {
+        announceHandoff = resolve;
+      });
+      const handoffFinished = new Promise<void>((resolve) => {
+        finishHandoff = resolve;
+      });
+      let nativeFeedUrl = "";
+      const service = createAppUpdateService({
+        isPackaged: () => true,
+        now: () => Date.parse("2026-04-28T12:00:00.000Z"),
+        bucket: async () => 0,
+        pacing: unpaced,
+        runtime: {
+          configure: (input) => runtime.configure(input),
+          setAutoDownload: (enabled) => runtime.setAutoDownload(enabled),
+          async checkForUpdates() {
+            const result = await runtime.checkForUpdates();
+            // MacUpdater recreates its local feed even for a cached download.
+            if (result?.isUpdateAvailable && runtime.lastAutoDownload) {
+              await serveDownloadedUpdate();
+            }
+            return result;
+          },
+          downloadUpdate: () => serveDownloadedUpdate(),
+          async quitAndInstall() {
+            nativeFeedUrl = feedUrl;
+            announceHandoff();
+            await handoffFinished;
+            return { started: true };
+          },
+        },
+      });
+      let install: ReturnType<typeof service.downloadAndInstallUpdate> | undefined;
+      try {
+        runtime.nextCheck({ isUpdateAvailable: true, updateInfo: rolledOutUpdate });
+        await service.checkForAppUpdate({
+          currentVersion: "1.2.3",
+          releaseChannel: "stable",
+          intent: "automatic",
+        });
+        runtime.nextCheck({ isUpdateAvailable: true, updateInfo: rolledOutUpdate });
+        install = service.downloadAndInstallUpdate({
+          currentVersion: "1.2.3",
+          releaseChannel: "stable",
+        });
+        await handoffStarted;
+        runtime.nextCheck({ isUpdateAvailable: true, updateInfo: rolledOutUpdate });
+        const check = await service.checkForAppUpdate({
+          currentVersion: "1.2.3",
+          releaseChannel: "stable",
+          intent,
+        });
+        expect(check.readyToInstall).toBe(true);
+        const response = await fetch(nativeFeedUrl);
+        expect(response.status).toBe(200);
+        expect(await response.text()).toBe("staged update");
+        finishHandoff();
+        expect((await install).installed).toBe(true);
+      } finally {
+        finishHandoff();
+        await install;
+        for (const server of servers) {
+          server.closeAllConnections();
+          if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()));
+        }
+      }
+    },
+  );
+
+  it("still downloads a newer admitted release after rechecking a staged version", async () => {
+    const { runtime, service } = createService({ bucket: async () => 0 });
+    const input = { currentVersion: "1.2.3", releaseChannel: "stable", intent: "manual" } as const;
+    runtime.nextCheck({ isUpdateAvailable: true, updateInfo: rolledOutUpdate });
+    await service.checkForAppUpdate(input);
+    runtime.finishUpdateDownload(rolledOutUpdate);
+
+    runtime.nextCheck({ isUpdateAvailable: true, updateInfo: rolledOutUpdate });
+    expect((await service.checkForAppUpdate(input)).readyToInstall).toBe(true);
+    expect(runtime.lastAutoDownload).toBe(false);
+
+    runtime.nextCheck({
+      isUpdateAvailable: true,
+      updateInfo: { ...rolledOutUpdate, version: "1.2.5" },
+    });
+    expect(await service.checkForAppUpdate(input)).toMatchObject({
+      latestVersion: "1.2.5",
+      readyToInstall: false,
+      downloading: true,
+    });
+    expect(runtime.lastAutoDownload).toBe(true);
+  });
+
   it("does not expose automatic stable updates before the user is admitted to rollout", async () => {
     const { runtime, service } = createService();
     runtime.nextCheck({ isUpdateAvailable: true, updateInfo: rolledOutUpdate });
