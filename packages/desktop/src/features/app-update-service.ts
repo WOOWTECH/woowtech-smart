@@ -351,7 +351,11 @@ export function createAppUpdateService(deps: AppUpdateServiceDeps): AppUpdateSer
         }
         if (admitted) {
           currentAutoDownload = resolveAutoDownload(liveMode, autoDownloadOverride);
-          deps.runtime.setAutoDownload?.(currentAutoDownload);
+          // A cached download still rebuilds MacUpdater's local Squirrel feed.
+          // Keep that feed alive when a check finds the version already staged.
+          deps.runtime.setAutoDownload?.(
+            currentAutoDownload && !isReadyToInstallVersion(info.version),
+          );
         }
         return admitted;
       },
