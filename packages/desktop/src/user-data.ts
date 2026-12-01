@@ -45,5 +45,5 @@ if (forcedUserDataDir || devWorktreeName) {
   // electron-log uses ~/Library/Logs/<appName> on macOS, independently of
   // Electron's logs path. Set its destination before any application log.
   const logsPath = app.getPath("logs");
-  log.transports.file.resolvePathFn = ({ fileName }) => path.join(logsPath, fileName);
+  log.transports.file.resolvePathFn = () => path.join(logsPath, log.transports.file.fileName);
 }
