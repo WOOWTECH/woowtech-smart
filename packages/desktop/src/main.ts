@@ -1,6 +1,9 @@
 import { protectConsoleStreams } from "./diagnostics/console-streams.js";
 protectConsoleStreams();
 
+// Select isolated paths before electron-log or any application module can write.
+import { devWorktreeName, forcedUserDataDir } from "./user-data.js";
+
 process.emitWarning = (() => {}) as typeof process.emitWarning;
 
 import log from "electron-log/main";
@@ -14,7 +17,6 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { pathToFileURL } from "node:url";
 import { existsSync } from "node:fs";
-import { execFileSync } from "node:child_process";
 import {
   app,
   autoUpdater as electronAutoUpdater,
@@ -172,6 +174,11 @@ let windowsTray: Tray | null = null;
 let agentLinkProtocolRegistered = false;
 
 app.setName(APP_NAME);
+if (forcedUserDataDir) {
+  log.info("[dev-user-data] forced userData dir:", forcedUserDataDir);
+} else if (devWorktreeName) {
+  log.info("[worktree] isolated userData for worktree:", devWorktreeName);
+}
 // woowtech smart: WOOW TECH's copyright and website in the About window.
 app.setAboutPanelOptions(woowtechAboutPanelOptions());
 applyWindowsAppUserModelId({
@@ -334,43 +341,6 @@ function installBrowserWindowOpenHandler(input: {
       mainWindow,
     });
   });
-}
-
-// In dev mode, detect git worktrees and isolate each instance so multiple
-// Electron windows can run side-by-side (separate userData = separate lock).
-let devWorktreeName: string | null = null;
-const forcedUserDataDir = process.env.PASEO_ELECTRON_USER_DATA_DIR?.trim();
-if (forcedUserDataDir) {
-  app.setPath("userData", forcedUserDataDir);
-  log.info("[dev-user-data] forced userData dir:", forcedUserDataDir);
-} else if (!app.isPackaged) {
-  try {
-    const topLevel = execFileSync("git", ["rev-parse", "--show-toplevel"], {
-      encoding: "utf-8",
-      timeout: 3000,
-      windowsHide: true,
-    }).trim();
-    devWorktreeName = path.basename(topLevel);
-    // Main checkout (e.g. "paseo") gets default userData — only worktrees diverge.
-    const commonDir = path.resolve(
-      topLevel,
-      execFileSync("git", ["rev-parse", "--git-common-dir"], {
-        cwd: topLevel,
-        encoding: "utf-8",
-        timeout: 3000,
-        windowsHide: true,
-      }).trim(),
-    );
-    const isWorktree = path.resolve(topLevel, ".git") !== commonDir;
-    if (isWorktree) {
-      app.setPath("userData", path.join(app.getPath("appData"), `Paseo-${devWorktreeName}`));
-      log.info("[worktree] isolated userData for worktree:", devWorktreeName);
-    } else {
-      devWorktreeName = null;
-    }
-  } catch {
-    devWorktreeName = null;
-  }
 }
 
 // Allow users to pass Chromium flags via PASEO_ELECTRON_FLAGS for debugging
