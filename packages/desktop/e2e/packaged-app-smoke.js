@@ -1162,6 +1162,11 @@ async function smokePackagedDesktopApp({
     page = await waitForPackagedAppPage(browser, deadline);
     await assertPackagedRendererLoaded(page, deadline);
     console.log("Packaged desktop smoke: real app renderer and preload bridge loaded");
+    assert.match(
+      fs.readFileSync(path.join(userData, "logs", "main.log"), "utf8"),
+      /\[desktop\] app startup/,
+      "The first startup log must use the isolated desktop profile",
+    );
     const status = await waitForRendererStartedDaemon({
       page,
       daemonHome,
