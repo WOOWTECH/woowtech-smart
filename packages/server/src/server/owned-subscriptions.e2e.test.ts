@@ -2167,3 +2167,46 @@ test.each([
     }
   },
 );
+
+test("renaming a closed agent notifies subscribed agent lists", async () => {
+  const daemon = await createTestPaseoDaemon({ mcpEnabled: false, isDev: true });
+  const admin = new DaemonClient({ url: `ws://127.0.0.1:${daemon.port}/ws` });
+  let peer: SubscriptionPeer | undefined;
+  try {
+    await admin.connect();
+    const agent = await admin.createAgent({
+      provider: "mock",
+      cwd: daemon.staticDir,
+      title: "Before",
+    });
+    await daemon.daemon.agentManager.closeAgent(agent.id);
+    expect(daemon.daemon.agentManager.getAgent(agent.id)).toBeNull();
+    peer = await SubscriptionPeer.connect(daemon.port, "closed-title-observer");
+    await peer.request({ type: "fetch_agents_request", requestId: "all-closed", subscribe: {} });
+    peer.frames.length = 0;
+    await admin.updateAgent(agent.id, { name: "After" });
+    expect((await admin.fetchAgent(agent.id))?.agent.title).toBe("After");
+    await expect
+      .poll(
+        () =>
+          peer!.frames.flatMap((frame) =>
+            frame.type === "session" && frame.message.type === "agent_update"
+              ? [frame.message.payload]
+              : [],
+          ),
+        { timeout: 3000 },
+      )
+      .toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            kind: "upsert",
+            agent: expect.objectContaining({ id: agent.id, title: "After" }),
+          }),
+        ]),
+      );
+  } finally {
+    peer?.close();
+    await admin.close();
+    await daemon.close();
+  }
+});
