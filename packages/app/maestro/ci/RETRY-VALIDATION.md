@@ -79,6 +79,16 @@ The recovery case also exercises both sidebar states. Each connection case needs
 its own fresh app/test-device state and evidence directory; the runner never
 clears app data, boots a simulator, installs an app, or builds a candidate.
 
+Each iOS phase configures Maestro's notification permission handler with
+`setPermissions` before its existing commands. Maestro 2.12.1 stores this handler
+in the driver, which is reinstalled for a new invocation. Only the first phase
+launches the app; without configuring later drivers, the post-connection system
+notification prompt can cover the sidebar. This uses Maestro's documented
+[notification handling](https://docs.maestro.dev/maestro-flows/flow-control-and-logic/permissions),
+does not relaunch the app between phases, and does not establish notification
+delivery or permission UX acceptance. Android plans and the production flows
+are unchanged.
+
 Set `APP_ID`, `EVIDENCE`, and `DEVICE_ID` as for the existing runner. Set
 `RETRY_TEST_DEVICE_OWNED=1` only for the dedicated test emulator/simulator that was
 actually allocated through the team queue. The retry preflight requires 5 GiB

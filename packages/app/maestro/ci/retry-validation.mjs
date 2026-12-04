@@ -237,7 +237,8 @@ export function buildRetryPlans(settingsSource, helperSource) {
   };
 }
 
-export async function writeRetryPlans(sourceDir, evidence) {
+export async function writeRetryPlans(sourceDir, evidence, platform = "android") {
+  if (!["android", "ios"].includes(platform)) throw new Error("UNSUPPORTED_RUNNER_PLATFORM");
   const names = ["settings-native.yaml", "retry-direct-connection.yaml"];
   const sources = await Promise.all(names.map((n) => readFile(path.join(sourceDir, n), "utf8")));
   const plans = buildRetryPlans(...sources);
@@ -245,9 +246,16 @@ export async function writeRetryPlans(sourceDir, evidence) {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   await writeFile(path.join(directory, names[1]), sources[1], { mode: 0o600 });
   for (const [phase, commands] of Object.entries(plans)) {
+    // A new Maestro invocation reinstalls its iOS driver, losing the permission
+    // handler set by the first launchApp. Configure this driver without relaunching
+    // the app or changing the production retry/sidebar commands.
+    const phaseCommands =
+      platform === "ios"
+        ? [{ setPermissions: { permissions: { notifications: "allow" } } }, ...commands]
+        : commands;
     await writeFile(
       path.join(directory, `${phase}.yaml`),
-      stringify({ appId: "${APP_ID}" }) + "---\n" + stringify(commands),
+      stringify({ appId: "${APP_ID}" }) + "---\n" + stringify(phaseCommands),
       { mode: 0o600 },
     );
   }

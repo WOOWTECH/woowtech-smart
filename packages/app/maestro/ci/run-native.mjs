@@ -175,7 +175,7 @@ async function executeRetryCase(faultGate) {
   const timeoutMs = retryCommandTimeoutMs(platform, process.env.MAESTRO_DRIVER_STARTUP_TIMEOUT);
   const runDir = await mkdtemp(path.join(evidence, "retry-"));
   const sourceDir = fileURLToPath(new URL(".", import.meta.url));
-  const flowDir = await writeRetryPlans(sourceDir, runDir);
+  const flowDir = await writeRetryPlans(sourceDir, runDir, platform);
   const runPhase = async (phase) => {
     const phaseDir = path.join(runDir, phase);
     await mkdir(phaseDir, { mode: 0o700 });

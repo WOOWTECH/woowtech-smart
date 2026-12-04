@@ -8,6 +8,7 @@ import { mkdtemp, readFile, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseAllDocuments } from "yaml";
 import {
   buildRetryPlans,
   writeRetryPlans,
@@ -325,6 +326,30 @@ test("plans reuse actual production retry and sidebar commands without resetting
   assert.equal(await readFile(path.join(flowDir, "retry-direct-connection.yaml"), "utf8"), helper);
   const hashes = JSON.parse(await readFile(path.join(flowDir, "source-sha256.json"), "utf8"));
   assert.match(hashes["settings-native.yaml"], /^[0-9a-f]{64}$/);
+});
+
+test("each fresh iOS phase driver gets notification handling without relaunching the app", async (t) => {
+  const plans = buildRetryPlans(
+    await readFile(path.join(sourceDir, "settings-native.yaml"), "utf8"),
+    await readFile(path.join(sourceDir, "retry-direct-connection.yaml"), "utf8"),
+  );
+  for (const platform of ["android", "ios"]) {
+    const dir = await mkdtemp(path.join(tmpdir(), "phone-retry-permissions-"));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const flows = await writeRetryPlans(sourceDir, dir, platform);
+    for (const [phase, expected] of Object.entries(plans)) {
+      const documents = parseAllDocuments(
+        await readFile(path.join(flows, `${phase}.yaml`), "utf8"),
+      );
+      const commands = documents[1].toJSON();
+      if (platform === "ios")
+        assert.deepEqual(commands.shift(), {
+          setPermissions: { permissions: { notifications: "allow" } },
+        });
+      // No extra app launch/reset, relaxed assertion, menu tap or connection retry.
+      assert.deepEqual(commands, expected);
+    }
+  }
 });
 
 test("wide-layout exhaustion dismisses each new alert before asserting the inline failure", async () => {
