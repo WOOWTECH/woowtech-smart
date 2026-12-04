@@ -106,6 +106,69 @@ test("manual artifact verification has only explicit triggers and read permissio
   }
 });
 
+test("native retry selection runs only the requested case on a supported layout", async () => {
+  const verifier = workflow("settings-android-emulator.yml");
+  assert.equal(verifier.on.workflow_dispatch.inputs.retry_case.default, "none");
+  assert.equal(verifier.on.workflow_call.inputs.retry_case.default, "none");
+  const select = verifier.jobs.native.steps.find(
+    (step) => step.name === "Select controlled retry case",
+  );
+  for (const [mode, platform, device, allowed] of [
+    ["none", "ios", "ipad", true],
+    ["recovered", "ios", "iphone", true],
+    ["exhausted", "ios", "iphone", true],
+    ["recovered", "android", "ipad", true],
+    ["exhausted", "android", "iphone", true],
+    ["recovered", "ios", "ipad", false],
+    ["exhausted", "ios", "ipad", false],
+    ["unknown", "android", "iphone", false],
+    ["recovered\nUNEXPECTED=1", "android", "iphone", false],
+  ]) {
+    const outcome = await promisify(execFile)("bash", ["-e", "-c", select.run], {
+      env: {
+        ...process.env,
+        RETRY_CASE_INPUT: mode,
+        RETRY_PLATFORM: platform,
+        RETRY_IOS_DEVICE: device,
+        GITHUB_ENV: "/dev/stdout",
+      },
+      timeout: 5000,
+    }).then(
+      ({ stdout }) => ({ code: 0, stdout }),
+      ({ code, stdout }) => ({ code, stdout }),
+    );
+    assert.equal(outcome.code, allowed ? 0 : 64, `${mode}/${platform}/${device}`);
+    assert.equal(outcome.stdout, allowed && mode !== "none" ? `MAESTRO_RETRY_CASE=${mode}\n` : "");
+  }
+});
+
+test("native retry refuses an older candidate while ordinary retests retain explicit reuse", async () => {
+  const steps = workflow("settings-android-emulator.yml").jobs.native.steps;
+  const guard = steps.find((step) => step.name === "Require matching source for retry validation");
+  for (const [mode, candidate, allowed] of [
+    ["", "old-source", true],
+    ["recovered", "", true],
+    ["recovered", "test-source", true],
+    ["exhausted", "test-source", true],
+    ["recovered", "old-source", false],
+    ["exhausted", "old-source", false],
+  ]) {
+    const code = await promisify(execFile)("bash", ["-e", "-c", guard.run], {
+      env: {
+        ...process.env,
+        MAESTRO_RETRY_CASE: mode,
+        NATIVE_CANDIDATE_SHA: candidate,
+        GITHUB_SHA: "test-source",
+      },
+      timeout: 5000,
+    }).then(
+      () => 0,
+      (error) => error.code,
+    );
+    assert.equal(code, allowed ? 0 : 65, `${mode}/${candidate}`);
+  }
+});
+
 test("device builds read the Firebase files only when asked and upload those apps encrypted", () => {
   const certificate = readFileSync(
     new URL("keys/device-build-recipient.crt", import.meta.url),

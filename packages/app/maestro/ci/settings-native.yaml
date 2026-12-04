@@ -92,32 +92,17 @@ appId: ${APP_ID}
 - inputText: ${HOST_PORT}
 - tapOn:
     id: direct-host-submit
-# Hosted simulators can take longer than the app's connection timeout. Retry only an explicit
-# connection failure, with the same bounded retry used by the iPad layout flow.
+# Retry explicit connection failures on both compact (inline) and wide (alert) layouts.
+# A successful connection, pending probe, or invalid input must never trigger another submit.
 - extendedWaitUntil:
     notVisible:
       id: welcome-screen
     timeout: 30000
     optional: true
-- runFlow:
-    when:
-      visible: "Connection failed"
+- repeat:
+    times: 2
     commands:
-      - tapOn: "OK"
-      - tapOn:
-          id: direct-host-submit
-      - extendedWaitUntil:
-          notVisible:
-            id: welcome-screen
-          timeout: 30000
-          optional: true
-- runFlow:
-    when:
-      visible: "Connection failed"
-    commands:
-      - tapOn: "OK"
-      - tapOn:
-          id: direct-host-submit
+      - runFlow: retry-direct-connection.yaml
 - extendedWaitUntil:
     notVisible:
       id: welcome-screen

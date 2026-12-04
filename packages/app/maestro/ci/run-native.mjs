@@ -1,10 +1,18 @@
 import { execFile } from "node:child_process";
-import { copyFile, mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, writeFile, statfs } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
+import { startFaultGate } from "./fault-gate.mjs";
+import {
+  readPhaseReceipt,
+  runRetryValidation,
+  runRetryCommand,
+  writeRetryPlans,
+  verifyRetryDevice,
+} from "./retry-validation.mjs";
 // The app package is CommonJS; tsx exposes its TypeScript fixture through require.
 const require = createRequire(import.meta.url);
 const { startIsolatedHostDaemon } = require("../../e2e/support/helpers/isolated-host-daemon.ts");
@@ -36,52 +44,81 @@ const appId = process.env.APP_ID;
 if (!evidence || !appId) throw new Error("EVIDENCE and APP_ID are required");
 const platform = process.argv[2];
 if (platform !== "android" && platform !== "ios") throw new Error("Pass android or ios");
+const retryCase = process.env.MAESTRO_RETRY_CASE;
+if (retryCase) {
+  const disk = await statfs(tmpdir());
+  await verifyRetryDevice({
+    mode: retryCase,
+    platform,
+    deviceId: process.env.DEVICE_ID,
+    owned: process.env.RETRY_TEST_DEVICE_OWNED === "1",
+    freeBytes: disk.bavail * disk.bsize,
+    execute,
+  });
+}
 // The shared fixture uses this only to configure browser CORS; this native run has no Metro.
 process.env.E2E_METRO_PORT = "8081";
 const host = await startIsolatedHostDaemon("native-parity-host");
+const gate = retryCase
+  ? await startFaultGate({ targetPort: host.port }).catch(async (error) => {
+      await host.close();
+      throw error;
+    })
+  : null;
+const testPort = gate?.port ?? host.port;
 // The iPad flow checks the docked touch layout (#24, #27); the default flow covers settings.
 const flow = process.env.MAESTRO_FLOW ?? "settings-native.yaml";
 const ipadLayout = flow === "ipad-touch-layout.yaml";
 let passed = false;
 let measured = null;
+let reverseCreated = false;
 try {
   if (process.env.SEED_PROJECT === "1") await seedProject(host.port);
   if (platform === "android") {
-    await execute("adb", ["reverse", `tcp:${host.port}`, `tcp:${host.port}`]);
+    await execute("adb", [...adbDeviceArgs(), "reverse", `tcp:${testPort}`, `tcp:${testPort}`], {
+      timeout: 15_000,
+    });
+    reverseCreated = true;
   }
-  const args = process.env.DEVICE_ID ? ["--device", process.env.DEVICE_ID] : [];
-  args.push(
-    "test",
-    "-e",
-    `APP_ID=${appId}`,
-    "-e",
-    `HOST_PORT=${host.port}`,
-    "-e",
-    `PLUGIN_SETTINGS_URL=${appliedBrand().scheme}:///settings/hosts/${host.serverId}/plugins/better-paseo/chat-presentation`,
-    "-e",
-    `TASKS_URL=${appliedBrand().scheme}:///h/${host.serverId}/plugin/better-paseo/surface/tasks`,
-    "--format",
-    "junit",
-    "--output",
-    path.join(evidence, "results.xml"),
-    "--debug-output",
-    path.join(evidence, "debug"),
-    "--test-output-dir",
-    path.join(evidence, "debug"),
-    fileURLToPath(new URL(`./${flow}`, import.meta.url)),
-  );
-  const { stdout, stderr } = await execute("maestro", args, {
-    cwd: evidence,
-    env: {
-      ...process.env,
-      JAVA_TOOL_OPTIONS: `${process.env.JAVA_TOOL_OPTIONS ?? ""} -Xmx1024m`.trim(),
-    },
-    timeout: 15 * 60_000,
-    maxBuffer: 16 * 1024 * 1024,
-  });
-  await writeFile(path.join(evidence, "maestro.log"), stdout + stderr);
-  if (ipadLayout) measured = await measureIpadLayout();
-  passed = true;
+  if (retryCase) {
+    measured = await executeRetryCase(gate);
+    if (!measured.passed) throw new Error("RETRY_CASE_NOT_PROVEN");
+    passed = true;
+  } else {
+    const args = process.env.DEVICE_ID ? ["--device", process.env.DEVICE_ID] : [];
+    args.push(
+      "test",
+      "-e",
+      `APP_ID=${appId}`,
+      "-e",
+      `HOST_PORT=${host.port}`,
+      "-e",
+      `PLUGIN_SETTINGS_URL=${appliedBrand().scheme}:///settings/hosts/${host.serverId}/plugins/better-paseo/chat-presentation`,
+      "-e",
+      `TASKS_URL=${appliedBrand().scheme}:///h/${host.serverId}/plugin/better-paseo/surface/tasks`,
+      "--format",
+      "junit",
+      "--output",
+      path.join(evidence, "results.xml"),
+      "--debug-output",
+      path.join(evidence, "debug"),
+      "--test-output-dir",
+      path.join(evidence, "debug"),
+      fileURLToPath(new URL(`./${flow}`, import.meta.url)),
+    );
+    const { stdout, stderr } = await execute("maestro", args, {
+      cwd: evidence,
+      env: {
+        ...process.env,
+        JAVA_TOOL_OPTIONS: `${process.env.JAVA_TOOL_OPTIONS ?? ""} -Xmx1024m`.trim(),
+      },
+      timeout: 15 * 60_000,
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    await writeFile(path.join(evidence, "maestro.log"), stdout + stderr);
+    if (ipadLayout) measured = await measureIpadLayout();
+    passed = true;
+  }
 } catch (error) {
   await writeFile(
     path.join(evidence, "maestro.log"),
@@ -89,32 +126,110 @@ try {
   );
   throw error;
 } finally {
-  await writeFile(
-    path.join(evidence, "result.json"),
-    JSON.stringify(
-      {
-        source: process.env.NATIVE_CANDIDATE_SHA ?? process.env.GITHUB_SHA,
-        testSource: process.env.GITHUB_SHA,
-        brand: process.env.WOOWTECH_BRAND,
-        platform,
-        appId,
-        passed,
-        flow,
-        checks: passed ? FLOW_CHECKS[flow] : [],
-        measured,
-        hostSource: process.env.GITHUB_SHA,
-      },
-      null,
-      2,
-    ),
-  );
-  if (platform === "android") {
-    await execute("adb", ["reverse", "--remove", `tcp:${host.port}`]).catch(() => undefined);
+  try {
+    let checks = [];
+    if (passed) checks = retryCase ? Object.keys(measured.phases) : FLOW_CHECKS[flow];
+    await writeFile(
+      path.join(evidence, "result.json"),
+      JSON.stringify(
+        {
+          source: process.env.NATIVE_CANDIDATE_SHA ?? process.env.GITHUB_SHA,
+          testSource: process.env.GITHUB_SHA,
+          brand: process.env.WOOWTECH_BRAND,
+          platform,
+          appId,
+          passed,
+          flow: retryCase ? `settings-retry-${retryCase}` : flow,
+          checks,
+          measured,
+          hostSource: process.env.GITHUB_SHA,
+        },
+        null,
+        2,
+      ),
+    );
+  } finally {
+    if (reverseCreated) {
+      await execute("adb", [...adbDeviceArgs(), "reverse", "--remove", `tcp:${testPort}`], {
+        timeout: 15_000,
+      }).catch(() => undefined);
+    }
+    await copyFile(
+      path.join(host.paseoHome, "daemon.log"),
+      path.join(evidence, "daemon.log"),
+    ).catch(() => undefined);
+    try {
+      if (gate) await gate.close();
+    } finally {
+      await host.close();
+    }
   }
-  await copyFile(path.join(host.paseoHome, "daemon.log"), path.join(evidence, "daemon.log")).catch(
-    () => undefined,
-  );
-  await host.close();
+}
+
+function adbDeviceArgs() {
+  return process.env.DEVICE_ID ? ["-s", process.env.DEVICE_ID] : [];
+}
+
+async function executeRetryCase(faultGate) {
+  const runDir = await mkdtemp(path.join(evidence, "retry-"));
+  const sourceDir = fileURLToPath(new URL(".", import.meta.url));
+  const flowDir = await writeRetryPlans(sourceDir, runDir);
+  const runPhase = async (phase) => {
+    const phaseDir = path.join(runDir, phase);
+    await mkdir(phaseDir, { mode: 0o700 });
+    const args = [
+      "--device",
+      process.env.DEVICE_ID,
+      "test",
+      "-e",
+      `APP_ID=${appId}`,
+      "-e",
+      `HOST_PORT=${testPort}`,
+      "--format",
+      "junit",
+      "--output",
+      path.join(phaseDir, "results.xml"),
+      "--debug-output",
+      path.join(phaseDir, "debug"),
+      "--test-output-dir",
+      path.join(phaseDir, "debug"),
+      path.join(flowDir, `${phase}.yaml`),
+    ];
+    const output = await runRetryCommand("maestro", args, {
+      cwd: phaseDir,
+      env: {
+        ...process.env,
+        JAVA_TOOL_OPTIONS: `${process.env.JAVA_TOOL_OPTIONS ?? ""} -Xmx1024m`.trim(),
+      },
+    });
+    const { exitCode, processExitCode, signal, requestedSignal, termination, cleanupComplete } =
+      output;
+    await writeFile(
+      path.join(phaseDir, "maestro.log"),
+      `${output.stdout ?? ""}${output.stderr ?? ""}`,
+      { mode: 0o600 },
+    );
+    const commands = await readPhaseReceipt(path.join(phaseDir, "debug")).catch(() => null);
+    await writeFile(
+      path.join(phaseDir, "exit.json"),
+      JSON.stringify({
+        exitCode,
+        processExitCode,
+        signal,
+        requestedSignal,
+        termination,
+        cleanupComplete,
+        receiptReadable: commands !== null,
+      }),
+      { mode: 0o600 },
+    );
+    return { exitCode, commands };
+  };
+  const result = await runRetryValidation({ mode: retryCase, gate: faultGate, runPhase });
+  await writeFile(path.join(runDir, "audit.json"), JSON.stringify(result, null, 2), {
+    mode: 0o600,
+  });
+  return result;
 }
 
 /** Registers a small demo project, so the sidebar shows a project row with its plus. */
