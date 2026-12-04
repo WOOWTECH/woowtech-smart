@@ -24,6 +24,11 @@ on:
         type: choice
         default: iphone
         options: [iphone, ipad]
+      retry_case:
+        description: Controlled connection failure; recovered also verifies both sidebar states
+        type: choice
+        default: none
+        options: [none, recovered, exhausted]
   workflow_call:
     inputs:
       platform:
@@ -41,6 +46,9 @@ on:
       ios_device:
         type: string
         default: iphone
+      retry_case:
+        type: string
+        default: none
 
 permissions:
   contents: read
@@ -68,6 +76,23 @@ jobs:
       # The hosted iPad simulator can take minutes to start Maestro's XCUITest driver.
       MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
     steps:
+      - name: Select controlled retry case
+        env:
+          RETRY_CASE_INPUT: ${{ inputs.retry_case || 'none' }}
+          RETRY_PLATFORM: ${{ matrix.platform }}
+          RETRY_IOS_DEVICE: ${{ inputs.ios_device || 'iphone' }}
+        run: |
+          case "$RETRY_CASE_INPUT" in
+            none) ;;
+            recovered|exhausted)
+              if [[ "$RETRY_PLATFORM" == ios && "$RETRY_IOS_DEVICE" != iphone ]]; then
+                echo 'Retry validation requires the iPhone settings flow.' >&2
+                exit 64
+              fi
+              echo "MAESTRO_RETRY_CASE=$RETRY_CASE_INPUT" >> "$GITHUB_ENV"
+              ;;
+            *) echo 'Unknown retry case.' >&2; exit 64 ;;
+          esac
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -113,6 +138,12 @@ jobs:
           echo "NATIVE_CANDIDATE_SHA=$CANDIDATE_SHA" >> "$GITHUB_ENV"
           printf '%s\n' "$CANDIDATE_SHA" > "$EVIDENCE/candidate-source.txt"
           printf '%s\n' "$CANDIDATE_RUN_ID" > "$EVIDENCE/candidate-run.txt"
+      - name: Require matching source for retry validation
+        run: |
+          if [[ -n "${MAESTRO_RETRY_CASE:-}" && "${NATIVE_CANDIDATE_SHA:-$GITHUB_SHA}" != "$GITHUB_SHA" ]]; then
+            echo 'Retry validation requires a candidate built from this exact source.' >&2
+            exit 65
+          fi
       - name: Download the existing Android candidate
         if: matrix.platform == 'android' && inputs.android_apk_run_id != ''
         uses: actions/download-artifact@v4
@@ -167,10 +198,11 @@ jobs:
           echo no | avdmanager create avd --force --name native-parity --path "$ANDROID_AVD_HOME/native-parity.avd" --package 'system-images;android-35;google_apis;x86_64' --device pixel_6
           test -f "$ANDROID_AVD_HOME/native-parity.ini"
           # Give the emulator and Maestro one running SDK adb server from boot.
+          export DEVICE_ID=emulator-5554 ANDROID_SERIAL=emulator-5554
           export ADB_TRACE=transport
           adb version > "$EVIDENCE/adb-version.txt"
           adb start-server
-          "$ANDROID_HOME/emulator/emulator" -avd native-parity -no-window -no-snapshot -no-audio -no-boot-anim -memory 3072 -cores 2 -gpu swiftshader_indirect > "$EVIDENCE/emulator.log" 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd native-parity -port 5554 -no-window -no-snapshot -no-audio -no-boot-anim -memory 3072 -cores 2 -gpu swiftshader_indirect > "$EVIDENCE/emulator.log" 2>&1 &
           EMULATOR_PID=$!
           trap 'cp "/tmp/adb.$UID.log" "$EVIDENCE/adb-server.log" 2>/dev/null || true; timeout 15 adb logcat -d > "$EVIDENCE/android-logcat.txt" 2>&1 || true; kill "$EMULATOR_PID" 2>/dev/null || true' EXIT
           sleep 3
@@ -189,6 +221,7 @@ jobs:
           if [[ -n "$CANDIDATE_RUN_ID" ]]; then APK_PATH="$RUNNER_TEMP/native-apk/app-release.apk"; fi
           timeout 120 adb install "$APK_PATH"
           timeout 15 adb logcat -c
+          if [[ -n "${MAESTRO_RETRY_CASE:-}" ]]; then export RETRY_TEST_DEVICE_OWNED=1; fi
           node --import tsx packages/app/maestro/ci/run-native.mjs android
       - name: Generate iOS simulator project
         if: matrix.platform == 'ios' && inputs.ios_app_run_id == ''
@@ -223,6 +256,7 @@ jobs:
           fi
           test -n "$APP_PATH"
           xcrun simctl install "$DEVICE_ID" "$APP_PATH"
+          if [[ -n "${MAESTRO_RETRY_CASE:-}" ]]; then export RETRY_TEST_DEVICE_OWNED=1; fi
           node --import tsx packages/app/maestro/ci/run-native.mjs ios
       - name: Upload native evidence
         if: always()
