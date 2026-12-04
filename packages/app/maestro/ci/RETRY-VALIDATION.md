@@ -36,6 +36,9 @@ optional taps, and optional success assertions cannot establish a pass. Its CLI
 emits counts, fixed failure codes, and a hash of the input receipt; no input text
 or UI tree is printed. Its unit tests use synthetic journals. A passing phase
 alone does not establish a complete recovery scenario or source provenance.
+Maestro marks an expired optional wait as `WARNED`. The auditor accepts this
+state only for optional assertions and never counts it as completed evidence.
+Required assertions and actions must still complete successfully.
 
 ## Native cases still required
 

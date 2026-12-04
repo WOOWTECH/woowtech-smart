@@ -2,6 +2,14 @@ import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 
+function validJournalStatus(status, command) {
+  if (status !== "WARNED") return ["COMPLETED", "SKIPPED", "FAILED"].includes(status);
+  // Maestro 2.12 records an expired optional extendedWaitUntil as WARNED.
+  // Accept that journal state only for optional assertions; it proves nothing.
+  const [type, value] = Object.entries(command)[0];
+  return type === "assertConditionCommand" && value?.optional === true;
+}
+
 // Maestro 2.12 commands.json is a flat execution journal. Nested runFlow/repeat
 // commands are declarations, not evidence that their branches actually executed.
 function readJournal(commands) {
@@ -21,7 +29,7 @@ function readJournal(commands) {
       !command ||
       typeof command !== "object" ||
       Object.keys(command).length !== 1 ||
-      !["COMPLETED", "SKIPPED", "FAILED"].includes(meta?.status)
+      !validJournalStatus(meta?.status, command)
     ) {
       reasons.push("INVALID_COMMAND_JOURNAL");
       return { events: [], reasons };

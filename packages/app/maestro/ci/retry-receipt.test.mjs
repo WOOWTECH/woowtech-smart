@@ -96,6 +96,51 @@ test("optional failed waits do not prove success; failed required assertions inv
   assert.equal(auditRetryPhase({ phase: "recovered", exitCode: 0, commands }).passed, false);
 });
 
+test("Maestro WARNED optional waits do not invalidate completed required evidence", () => {
+  for (const [phase, actions] of [
+    ["first-failure", first],
+    ["recovered", recovery],
+    ["exhausted", exhausted],
+  ]) {
+    const commands = journal([
+      actions[0],
+      visible("welcome-screen", "notVisible", true),
+      ...actions.slice(1),
+    ]);
+    commands[1].metadata.status = "WARNED";
+    const result = auditRetryPhase({ phase, exitCode: 0, commands });
+    assert.equal(result.passed, true, phase);
+    assert.equal(result.counts.requiredAssertions, actions.length - result.counts.submissions);
+  }
+});
+
+test("WARNED waits cannot supply missing required recovery evidence", () => {
+  const commands = journal([
+    tap("direct-host-submit"),
+    visible("welcome-screen", "notVisible", true),
+  ]);
+  commands[1].metadata.status = "WARNED";
+  const result = auditRetryPhase({ phase: "recovered", exitCode: 0, commands });
+  assert.equal(result.passed, false);
+  assert.equal(result.counts.requiredAssertions, 0);
+  assert.ok(result.reasons.includes("MISSING_RECOVERY_AFTER_RETRY"));
+});
+
+test("WARNED is accepted only for optional assertions, not required assertions or actions", () => {
+  for (const command of [visible("welcome-screen", "notVisible"), tap("direct-host-submit")]) {
+    for (const optional of [false, true]) {
+      const copy = structuredClone(command);
+      Object.values(copy)[0].optional = optional;
+      if (optional && copy.assertConditionCommand) continue;
+      const commands = journal([...recovery, copy]);
+      commands.at(-1).metadata.status = "WARNED";
+      const result = auditRetryPhase({ phase: "recovered", exitCode: 0, commands });
+      assert.equal(result.passed, false);
+      assert.ok(result.reasons.includes("INVALID_COMMAND_JOURNAL"));
+    }
+  }
+});
+
 test("missing, partial, malformed and out-of-order journals cannot pass", () => {
   for (const commands of [null, {}, [], [null], [{ command: {} }]]) {
     assert.equal(auditRetryPhase({ phase: "recovered", exitCode: 0, commands }).passed, false);

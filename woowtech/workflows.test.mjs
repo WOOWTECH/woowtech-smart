@@ -9,8 +9,10 @@
 //   node --test woowtech/workflows.test.mjs
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -106,8 +108,13 @@ test("manual artifact verification has only explicit triggers and read permissio
   }
 });
 
-test("native retry selection runs only the requested case on a supported layout", async () => {
+test("native retry selection runs only the requested case on a supported layout", async (t) => {
   const verifier = workflow("settings-android-emulator.yml");
+  // GITHUB_ENV is a real file. Linux cannot reopen Node's captured socket-backed
+  // stdout via /dev/stdout, even though that shortcut works on macOS.
+  const directory = mkdtempSync(join(tmpdir(), "native-retry-workflow-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const environmentFile = join(directory, "github-env");
   assert.equal(verifier.on.workflow_dispatch.inputs.retry_case.default, "none");
   assert.equal(verifier.on.workflow_call.inputs.retry_case.default, "none");
   const select = verifier.jobs.native.steps.find(
@@ -124,21 +131,30 @@ test("native retry selection runs only the requested case on a supported layout"
     ["unknown", "android", "iphone", false],
     ["recovered\nUNEXPECTED=1", "android", "iphone", false],
   ]) {
+    writeFileSync(environmentFile, "");
     const outcome = await promisify(execFile)("bash", ["-e", "-c", select.run], {
       env: {
         ...process.env,
         RETRY_CASE_INPUT: mode,
         RETRY_PLATFORM: platform,
         RETRY_IOS_DEVICE: device,
-        GITHUB_ENV: "/dev/stdout",
+        GITHUB_ENV: environmentFile,
       },
       timeout: 5000,
     }).then(
-      ({ stdout }) => ({ code: 0, stdout }),
-      ({ code, stdout }) => ({ code, stdout }),
+      ({ stdout, stderr }) => ({ code: 0, stdout, stderr }),
+      ({ code, stdout, stderr }) => ({ code, stdout, stderr }),
     );
-    assert.equal(outcome.code, allowed ? 0 : 64, `${mode}/${platform}/${device}`);
-    assert.equal(outcome.stdout, allowed && mode !== "none" ? `MAESTRO_RETRY_CASE=${mode}\n` : "");
+    assert.equal(
+      outcome.code,
+      allowed ? 0 : 64,
+      `${mode}/${platform}/${device}: ${outcome.stderr}`,
+    );
+    assert.equal(outcome.stdout, "");
+    assert.equal(
+      readFileSync(environmentFile, "utf8"),
+      allowed && mode !== "none" ? `MAESTRO_RETRY_CASE=${mode}\n` : "",
+    );
   }
 });
 
