@@ -19,6 +19,7 @@ const it = test.runIf(process.platform === "linux");
 
 const require = createRequire(import.meta.url);
 const afterPack = require("../../scripts/after-pack.js").default;
+const { createPackage } = require("@electron/asar");
 // electron-builder names the Linux executable after executableName in electron-builder.yml.
 const EXECUTABLE = BRAND.name;
 
@@ -56,6 +57,19 @@ async function launch(
     }
     writeFileSync(join(app, "chrome-sandbox"), "helper");
     chmodSync(join(app, "chrome-sandbox"), 0o755);
+    // The after-pack guard reads the actual bundled package metadata.
+    const asarSource = join(root, "asar-source");
+    for (const [folder, name] of [
+      ["", "desktop"],
+      ["node_modules/@getpaseo/server", "@getpaseo/server"],
+      ["node_modules/@getpaseo/cli", "@getpaseo/cli"],
+    ]) {
+      const dir = join(asarSource, folder);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "package.json"), JSON.stringify({ name, version: "0.18.2" }));
+    }
+    mkdirSync(join(app, "resources"));
+    await createPackage(asarSource, join(app, "resources", "app.asar"));
     // woowtech smart: after-pack flips the Electron fuses with electron-builder's packager first,
     // while the executable is still Electron and not the launcher script.
     const flipped: string[] = [];
