@@ -6,6 +6,7 @@ const { smokePackagedDesktopApp } = require("../e2e/packaged-app-smoke.js");
 const { installLinuxLauncher } = require("./linux-sandbox");
 const { flipWoowtechFuses } = require("./woowtech-fuses");
 const { prepareWoowtechNativeArch } = require("./woowtech-native-arch");
+const { assertBundledVersions } = require("./bundled-version");
 
 const { appliedBrand } = require("../../../woowtech/brands/index.cjs");
 
@@ -13,7 +14,13 @@ const { appliedBrand } = require("../../../woowtech/brands/index.cjs");
 const EXECUTABLE_NAME = appliedBrand().name;
 
 // electron-builder arch enum → Node.js arch string
-const ARCH_MAP = { 0: "ia32", 1: "x64", 2: "armv7l", 3: "arm64", 4: "universal" };
+const ARCH_MAP = {
+  0: "ia32",
+  1: "x64",
+  2: "armv7l",
+  3: "arm64",
+  4: "universal",
+};
 
 const RIPGREP_PLATFORM_DIR = {
   darwin: { arm64: "arm64-darwin", x64: "x64-darwin" },
@@ -102,7 +109,10 @@ function pruneNativeModules(appOutDir, platform, arch) {
 
 function dirSizeSync(dir) {
   let total = 0;
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true, recursive: true })) {
+  for (const entry of fs.readdirSync(dir, {
+    withFileTypes: true,
+    recursive: true,
+  })) {
     if (entry.isFile()) {
       try {
         total += fs.statSync(path.join(entry.parentPath || entry.path, entry.name)).size;
@@ -119,6 +129,12 @@ function fmtMB(bytes) {
 exports.default = async function afterPack(context) {
   const platform = context.electronPlatformName;
   const arch = ARCH_MAP[context.arch] || process.arch;
+
+  const resourcesDir =
+    platform === "darwin"
+      ? path.join(context.appOutDir, `${EXECUTABLE_NAME}.app`, "Contents", "Resources")
+      : path.join(context.appOutDir, "resources");
+  assertBundledVersions(path.join(resourcesDir, "app.asar"));
 
   pruneNativeModules(context.appOutDir, platform, arch);
 
