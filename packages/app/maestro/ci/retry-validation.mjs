@@ -2,12 +2,27 @@ import { readFile, mkdir, writeFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
+import { performance } from "node:perf_hooks";
 import { parseAllDocuments, stringify } from "yaml";
 import { auditRetryPhase } from "./retry-receipt.mjs";
 
 const visible = (id) => ({ assertVisible: { id } });
 const hidden = (id) => ({ assertNotVisible: { id } });
 const waitVisible = (id) => ({ extendedWaitUntil: { visible: { id }, timeout: 15000 } });
+
+export function retryCommandTimeoutMs(platform, driverStartupTimeout = "300000") {
+  if (platform === "android") return 180_000;
+  if (platform !== "ios") throw new Error("UNSUPPORTED_RUNNER_PLATFORM");
+  if (
+    !/^[1-9][0-9]*$/.test(driverStartupTimeout) ||
+    !Number.isSafeInteger(Number(driverStartupTimeout)) ||
+    Number(driverStartupTimeout) > 300_000
+  )
+    throw new Error("INVALID_DRIVER_STARTUP_LIMIT");
+  // Each CLI invocation can cold-start XCTest before executing any flow command.
+  // Keep the UI waits unchanged and allow bounded journal finalization afterwards.
+  return Number(driverStartupTimeout) + 180_000 + 30_000;
+}
 
 // Maestro's launcher can leave a JVM behind. Own a new process group so a timeout
 // can terminate this invocation without signalling another team's runner.
@@ -26,6 +41,7 @@ export async function runRetryCommand(
     throw new Error("UNSUPPORTED_RUNNER_PLATFORM");
   if (![timeoutMs, killGraceMs, maxOutputBytes].every((n) => Number.isSafeInteger(n) && n > 0))
     throw new Error("INVALID_PROCESS_LIMIT");
+  const startedAt = performance.now();
   const completion = Promise.withResolvers();
   const child = spawn(command, args, {
     cwd,
@@ -90,6 +106,8 @@ export async function runRetryCommand(
       termination: endedBy,
       requestedSignal,
       cleanupComplete,
+      timeoutMs,
+      elapsedMs: Math.round(performance.now() - startedAt),
       stdout: Buffer.concat(output.stdout).toString("utf8"),
       stderr: Buffer.concat(output.stderr).toString("utf8"),
     });

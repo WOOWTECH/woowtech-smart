@@ -12,6 +12,7 @@ import {
   runRetryCommand,
   writeRetryPlans,
   verifyRetryDevice,
+  retryCommandTimeoutMs,
 } from "./retry-validation.mjs";
 // The app package is CommonJS; tsx exposes its TypeScript fixture through require.
 const require = createRequire(import.meta.url);
@@ -171,6 +172,7 @@ function adbDeviceArgs() {
 }
 
 async function executeRetryCase(faultGate) {
+  const timeoutMs = retryCommandTimeoutMs(platform, process.env.MAESTRO_DRIVER_STARTUP_TIMEOUT);
   const runDir = await mkdtemp(path.join(evidence, "retry-"));
   const sourceDir = fileURLToPath(new URL(".", import.meta.url));
   const flowDir = await writeRetryPlans(sourceDir, runDir);
@@ -197,6 +199,7 @@ async function executeRetryCase(faultGate) {
     ];
     const output = await runRetryCommand("maestro", args, {
       cwd: phaseDir,
+      timeoutMs,
       env: {
         ...process.env,
         JAVA_TOOL_OPTIONS: `${process.env.JAVA_TOOL_OPTIONS ?? ""} -Xmx1024m`.trim(),
@@ -219,6 +222,8 @@ async function executeRetryCase(faultGate) {
         requestedSignal,
         termination,
         cleanupComplete,
+        timeoutMs: output.timeoutMs,
+        elapsedMs: output.elapsedMs,
         receiptReadable: commands !== null,
       }),
       { mode: 0o600 },

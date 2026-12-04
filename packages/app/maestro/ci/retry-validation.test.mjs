@@ -15,9 +15,20 @@ import {
   runRetryValidation,
   verifyRetryDevice,
   runRetryCommand,
+  retryCommandTimeoutMs,
 } from "./retry-validation.mjs";
 
 const sourceDir = fileURLToPath(new URL(".", import.meta.url));
+
+test("iOS command budget includes bounded driver startup before the unchanged flow budget", () => {
+  assert.equal(retryCommandTimeoutMs("android", "300000"), 180_000);
+  assert.equal(retryCommandTimeoutMs("ios", "300000"), 510_000);
+  assert.equal(retryCommandTimeoutMs("ios", "90000"), 300_000);
+  assert.equal(retryCommandTimeoutMs("ios"), 510_000);
+  for (const value of ["0", "300001", "Infinity", "-1", "1e5", "", " 300000"])
+    assert.throws(() => retryCommandTimeoutMs("ios", value), /INVALID_DRIVER_STARTUP_LIMIT/);
+  assert.throws(() => retryCommandTimeoutMs("device"), /UNSUPPORTED_RUNNER_PLATFORM/);
+});
 
 test("phase process retains real success and failure exits with private captured output", async () => {
   for (const code of [0, 7]) {
@@ -32,6 +43,8 @@ test("phase process retains real success and failure exits with private captured
     assert.equal(result.stdout, "out");
     assert.equal(result.stderr, "err");
     assert.equal(result.cleanupComplete, true);
+    assert.equal(result.timeoutMs, 2_000);
+    assert.ok(result.elapsedMs >= 0 && result.elapsedMs < 2_000);
   }
 });
 
@@ -68,6 +81,8 @@ test("timeout escalates for an uncooperative process and its inherited-pipe desc
   assert.equal(result.stderr, "");
   assert.equal(result.cleanupComplete, true);
   const pids = result.stdout.trim().split("\n").map(Number);
+  assert.equal(result.timeoutMs, 1_000);
+  assert.ok(result.elapsedMs >= result.timeoutMs);
   assert.equal(pids.length, 2);
   for (const pid of pids) assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
   assert.ok(performance.now() - started < 5_000);

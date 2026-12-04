@@ -96,8 +96,16 @@ MAESTRO_RETRY_CASE=recovered RETRY_TEST_DEVICE_OWNED=1 node --import tsx package
 The controller splits the first-failure and recovery phases, audits the first
 receipt and rejected traffic, and only then opens the gate. It derives input and sidebar commands from
 the production flow, copies the actual retry helper, and records their hashes.
-Every phase has a private directory, a three-minute execution deadline, raw logs,
-command receipts, JUnit output and an exit record. Each Maestro invocation owns
+Every phase has a private directory, raw logs, command receipts, JUnit output
+and an exit record. Android retains a three-minute command deadline. The iOS
+command deadline includes the configured XCTest driver startup allowance (at most
+five minutes), three minutes for flow execution and thirty seconds for journal
+finalization: eight and a half minutes with the CI startup setting. This is a
+single outer deadline, not separately enforced phase timers; UI assertion waits
+and retry counts remain unchanged. The original three-minute outer deadline cut
+off an iPhone run during its optional wait after driver startup consumed about
+ninety seconds. Exit records now include the outer deadline and elapsed time.
+Each Maestro invocation owns
 a separate POSIX process group. Timeout, cancellation or output overflow stops
 that group with TERM, then KILL after two seconds; bounded cleanup must confirm
 the group is gone. Captured stdout and stderr share a 16 MiB bound. Exit records
