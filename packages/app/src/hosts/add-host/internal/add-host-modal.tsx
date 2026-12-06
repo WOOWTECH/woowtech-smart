@@ -203,6 +203,7 @@ function AddHostModalContent({ visible, onClose, onCancel, onSaved }: AddHostMod
 
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [connectionFailed, setConnectionFailed] = useState(false);
   const [host, setHost] = useState("");
   const [port, setPort] = useState(String(DEFAULT_DAEMON_PORT));
   const [useTls, setUseTls] = useState(false);
@@ -285,6 +286,7 @@ function AddHostModalContent({ visible, onClose, onCancel, onSaved }: AddHostMod
 
   const handleSave = useCallback(async () => {
     if (isSaving) return;
+    setConnectionFailed(false);
 
     const relayUri = isAdvancedOpen ? advancedUri.trim() : "";
     if (relayUri.startsWith("relay://") || relayUri.includes("#connect=")) {
@@ -341,6 +343,7 @@ function AddHostModalContent({ visible, onClose, onCancel, onSaved }: AddHostMod
         combined = title;
       }
       setErrorMessage(combined);
+      setConnectionFailed(true);
       if (!isMobile) {
         Alert.alert(t("pairing.direct.errors.failedTitle"), combined);
       }
@@ -560,7 +563,14 @@ function AddHostModalContent({ visible, onClose, onCancel, onSaved }: AddHostMod
             onSubmitEditing={handleToggleAdvanced}
           />
         ) : null}
-        {errorMessage ? <Text style={styles.error}>{errorMessage}</Text> : null}
+        {errorMessage ? (
+          <Text
+            style={styles.error}
+            testID={connectionFailed ? "direct-host-connection-error" : "direct-host-input-error"}
+          >
+            {errorMessage}
+          </Text>
+        ) : null}
       </View>
 
       <View style={styles.actions}>

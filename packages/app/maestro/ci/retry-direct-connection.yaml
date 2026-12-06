@@ -1,0 +1,22 @@
+# One explicit retry. The caller owns the bound; validation errors never enter this path.
+appId: ${APP_ID}
+---
+# Wide layouts also show an alert; compact phones only show the inline error.
+- runFlow:
+    when:
+      visible: "Connection failed"
+    commands:
+      - tapOn: "OK"
+      - waitForAnimationToEnd
+- runFlow:
+    when:
+      visible:
+        id: direct-host-connection-error
+    commands:
+      - tapOn:
+          id: direct-host-submit
+      - extendedWaitUntil:
+          notVisible:
+            id: welcome-screen
+          timeout: 30000
+          optional: true
