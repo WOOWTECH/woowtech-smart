@@ -21,10 +21,14 @@ async function chooseRenameFromKebab(page: Page, workspaceId: string): Promise<v
   const serverId = getServerId();
   const row = page.getByTestId(workspaceRowTestId(workspaceId));
   await expect(row).toBeVisible({ timeout: 30_000 });
-  await row.hover();
-
   const kebab = page.getByTestId(`sidebar-workspace-kebab-${serverId}:${workspaceId}`);
-  await expect(kebab).toBeVisible({ timeout: 10_000 });
+  // A row can remount beneath a stationary pointer while the sidebar hydrates.
+  // Re-enter it until the actual hover control is visible.
+  await expect(async () => {
+    await page.mouse.move(0, 0);
+    await row.hover();
+    await expect(kebab).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 10_000 });
   await kebab.click();
 
   const renameItem = page.getByTestId(`sidebar-workspace-menu-rename-${serverId}:${workspaceId}`);
