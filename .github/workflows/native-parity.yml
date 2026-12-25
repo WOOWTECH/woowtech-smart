@@ -142,6 +142,8 @@ jobs:
           npx expo export --platform android --max-workers 2 --output-dir ../../artifacts/native-parity/android
       - name: Verify native bundle contents and identity
         run: node woowtech/tools/native-parity.mjs verify-mobile
+        env:
+          PARITY_BRAND: ${{ matrix.brand }}
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -177,8 +179,10 @@ jobs:
           PARITY_BRAND: ${{ matrix.brand }}
       - name: Build diagnostic release APK
         run: npm run build:apk:arm64
-      - name: Verify APK identity and architecture
+      - name: Verify APK identity, architecture and brand-only bundle
         run: node woowtech/tools/native-parity.mjs verify-android
+        env:
+          PARITY_BRAND: ${{ matrix.brand }}
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
