@@ -46,12 +46,13 @@ appId: ${APP_ID}
 - tapOn:
     text: Open
     optional: true
-# The native composer has no test id (composer-input is web only); its placeholder is stable.
+# The native composer has no test id (composer-input is web only). Android exposes its placeholder,
+# iOS only its accessibility label ("Message agent..."); match either.
 - extendedWaitUntil:
-    visible: "Message, @files, /commands"
+    visible: "(Message agent.*|Message, @files, /commands)"
     timeout: 60000
 - takeScreenshot: chat-agent-open
-- tapOn: "Message, @files, /commands"
+- tapOn: "(Message agent.*|Message, @files, /commands)"
 - inputText: ${CHAT_PROMPT}
 - extendedWaitUntil:
     visible: "Send message"
