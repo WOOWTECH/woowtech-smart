@@ -1822,9 +1822,9 @@ export const zhTW: TranslationResources = {
           description: "讓你的代理建立工作區並與其他代理對話",
         },
         phone: {
-          label: "移動端",
+          label: "手機",
           title: "隨身帶上你的代理",
-          description: "功能完整的原生移動應用程式讓你可以在手機上控制任意一臺 Paseo 電腦",
+          description: "功能完整的原生行動應用程式讓你可以在手機上控制任意一臺 Paseo 電腦",
           appStore: "App Store",
           googlePlay: "Google Play",
         },
@@ -2502,7 +2502,7 @@ export const zhTW: TranslationResources = {
         title: "事件",
         agentPermission: {
           label: "Agent 需要權限",
-          description: "審批、計畫與提問",
+          description: "核准、計畫與提問",
         },
         agentError: {
           label: "Agent 出錯",
@@ -2529,8 +2529,8 @@ export const zhTW: TranslationResources = {
         },
         empty: "已安裝的外掛會顯示在這裡，方便你單獨靜音",
       },
-      legacyHostTitle: "更新主機以同步推送偏好",
-      legacyHostHint: "更新已連線的主機，以同步此裝置上的自訂推送通知偏好設定",
+      legacyHostTitle: "更新主機以同步推播偏好",
+      legacyHostHint: "更新已連線的主機，以同步此裝置上的自訂推播通知偏好設定",
       desktop: {
         title: "系統",
       },

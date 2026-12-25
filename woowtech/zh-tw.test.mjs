@@ -115,6 +115,18 @@ test("Traditional Chinese uses Taiwanese terms, not English nouns", () => {
   assert.deepEqual(english, []);
 });
 
+// Words people in Taiwan read as mainland usage, on screens the store screenshots show
+// (Settings > Notifications, the desktop welcome). A Git push stays 推送.
+test("Traditional Chinese has no mainland notification or device words", () => {
+  const mainland = [...committedTraditional()].filter(([, text]) =>
+    /審批|移動端|移動應用|推送通知|推送偏好/.test(text),
+  );
+  assert.deepEqual(mainland, []);
+  const notification = { key: "settings.notifications.legacyHostTitle", english: "" };
+  assert.equal(fixTerms("更新主機以同步推送偏好", notification), "更新主機以同步推播偏好");
+  assert.equal(fixTerms("推送到遠端", { key: "git.push", english: "Push" }), "推送到遠端");
+});
+
 // Upstream's Simplified Chinese can name a file or a host inside a sentence. Those are
 // names, and a term there breaks them: app.paseo.sh would read App.paseo.sh.
 test("the term fixes leave file and domain names alone", () => {

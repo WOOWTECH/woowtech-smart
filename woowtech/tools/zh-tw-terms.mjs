@@ -62,6 +62,8 @@ function label(words, term) {
 
 const aboutTabs = ({ key, english }) => /tab/i.test(key) || /\btabs?\b/i.test(english);
 const aboutSchedules = ({ english }) => /\bschedules?\b/i.test(english);
+const aboutNotifications = ({ key, english }) =>
+  /notification/i.test(key) || /notification/i.test(english);
 
 export const TERM_FIXES = [
   // Browser and terminal tabs are 分頁; workspace labels stay 標籤.
@@ -101,6 +103,7 @@ export const TERM_FIXES = [
   { find: /應用(?!程式)/g, replace: "應用程式" },
   { find: "訪問", replace: "存取" },
   { find: "批准", replace: "核准" },
+  { find: "審批", replace: "核准" },
   // "Implement" a plan is writing the code: 實作 (OpenCC gives 實施, as in carrying out a policy).
   { find: "實施", replace: "實作" },
   { find: "構建", replace: "版本" },
@@ -126,6 +129,10 @@ export const TERM_FIXES = [
   { find: "賬號", replace: "帳號" },
   { find: "重置", replace: "重設" },
   { find: "桌面端", replace: "桌面版" },
+  { find: "移動端", replace: "手機" },
+  { find: "移動應用程式", replace: "行動應用程式" },
+  // Push notifications are 推播; a Git push stays 推送.
+  { find: "推送", replace: "推播", when: aboutNotifications },
   // Quit is 結束 on Taiwanese macOS; signing out is 登出.
   { find: "退出登入", replace: "登出" },
   { find: "退出", replace: "結束" },
