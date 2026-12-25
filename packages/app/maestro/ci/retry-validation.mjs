@@ -199,13 +199,19 @@ export function buildRetryPlans(settingsSource, helperSource) {
     throw new Error("FLOW_SOURCE_CHANGED");
   const sidebar = settings.slice(retry + 2, sidebarEnd);
   const runRetry = { runFlow: "retry-direct-connection.yaml" };
-  const prepare = (open) => [
-    {
-      runFlow: {
-        when: { [open ? "notVisible" : "visible"]: { id: "sidebar-settings" } },
-        commands: [{ tapOn: { id: "menu-button" } }],
-      },
+  // Each setup phase is a fresh Maestro run; on iOS its new driver can swallow the first tap.
+  // Like the production sidebar commands, tap again only while the sidebar is still in the
+  // wrong state, so a tap that did land is never undone.
+  const toggle = (open) => ({
+    runFlow: {
+      when: { [open ? "notVisible" : "visible"]: { id: "sidebar-settings" } },
+      commands: [{ tapOn: { id: "menu-button" } }],
     },
+  });
+  const prepare = (open) => [
+    toggle(open),
+    "waitForAnimationToEnd",
+    toggle(open),
     "waitForAnimationToEnd",
     open ? visible("sidebar-settings") : hidden("sidebar-settings"),
   ];
