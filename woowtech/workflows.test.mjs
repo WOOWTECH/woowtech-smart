@@ -280,6 +280,15 @@ test("native candidates require an explicit manual request and cannot publish", 
   assert.ok(
     candidates.jobs["mobile-export"].steps.some(({ run }) => run?.includes("verify-mobile")),
   );
+  // The bundle checks scan for the other brands' marks (woowtech/tools/native-bundle-scan.mjs)
+  // and need to know which brand the job built.
+  for (const [job, command] of [
+    ["mobile-export", "verify-mobile"],
+    ["android-native", "verify-android"],
+  ]) {
+    const step = candidates.jobs[job].steps.find(({ run }) => run?.includes(command));
+    assert.equal(step?.env?.PARITY_BRAND, "${{ matrix.brand }}", `${job} names its brand`);
+  }
 });
 
 test("CI runs on every push to main, on pull requests and on demand, as upstream does", () => {

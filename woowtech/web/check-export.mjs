@@ -143,17 +143,25 @@ function brandMarks(brand) {
 }
 
 /**
- * What brand `id`'s export is checked against: its site, the strings its bundle must hold, and
- * the ones it must not: upstream's, the trackers', and the other brands' marks (unless one of
- * this brand's own holds the mark).
+ * The other brands' marks that must not be in brand `id`'s build, each once: all of them except
+ * a mark one of this brand's own holds (it would be found in every build of this brand). The
+ * native candidates check their bundles against the same list (woowtech/tools/native-parity.mjs).
  */
-export function brandChecks(id) {
-  const brand = loadBrand(id);
-  const own = brandMarks(brand);
+export function otherBrandMarks(id) {
+  const own = brandMarks(loadBrand(id));
   const others = brandIds()
     .filter((other) => other !== id)
     .flatMap((other) => brandMarks(loadBrand(other)))
     .filter((mark) => !own.some((ours) => ours.includes(mark)));
+  return [...new Set(others)];
+}
+
+/**
+ * What brand `id`'s export is checked against: its site, the strings its bundle must hold, and
+ * the ones it must not: upstream's, the trackers', and the other brands' marks (otherBrandMarks).
+ */
+export function brandChecks(id) {
+  const brand = loadBrand(id);
   return {
     site: `https://${brand.web.host}`,
     // Host names only: template strings such as `https://${HOST}` are not always folded into one
@@ -164,7 +172,7 @@ export function brandChecks(id) {
       brand.web.host,
       brand.name,
     ],
-    forbidden: [...UPSTREAM_AND_TRACKERS, ...new Set(others)],
+    forbidden: [...UPSTREAM_AND_TRACKERS, ...otherBrandMarks(id)],
   };
 }
 

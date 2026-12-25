@@ -13,6 +13,8 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { assertBrandOnly, readZipEntry } from "./native-bundle-scan.mjs";
+
 const require = createRequire(import.meta.url);
 const { appliedBrand } = require("../brands/index.cjs");
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -20,6 +22,13 @@ const output = path.join(root, "artifacts/native-parity");
 const brand = appliedBrand();
 const json = (file) => JSON.parse(readFileSync(file, "utf8"));
 const version = json(path.join(root, "package.json")).version;
+
+// The workflow names the brand its matrix job applied; the checkout must build that one.
+function assertParityBrand() {
+  if (process.env.PARITY_BRAND) {
+    assert.equal(brand.id, process.env.PARITY_BRAND, "The applied brand must be the job's brand");
+  }
+}
 
 async function digest(file) {
   const hash = createHash("sha256");
@@ -180,6 +189,7 @@ switch (process.argv[2]) {
     break;
   }
   case "verify-mobile": {
+    assertParityBrand();
     const { getConfig } = require("@expo/config");
     const { getNativeReleaseVersion } = require("../../packages/app/native-release-version.js");
     const { exp } = getConfig(path.join(root, "packages/app"));
@@ -188,6 +198,7 @@ switch (process.argv[2]) {
     assert.equal(exp.android?.package, brand.mobileAppId);
     assert.equal(exp.scheme, brand.scheme);
     const bundles = [];
+    const contents = [];
     for (const platform of ["ios", "android"]) {
       const directory = path.join(output, platform);
       const metadata = json(path.join(directory, "metadata.json"));
@@ -196,11 +207,14 @@ switch (process.argv[2]) {
       const file = path.resolve(directory, bundle);
       assert.ok(file.startsWith(`${directory}${path.sep}`), "Bundle must be inside its export");
       bundles.push({ platform, bundle, sha256: await digest(file) });
+      contents.push({ label: `${platform} bundle ${bundle}`, bytes: readFileSync(file) });
     }
+    const brandScan = assertBrandOnly(brand, contents);
     receipt("mobile", {
       appId: exp.ios.bundleIdentifier,
       scheme: exp.scheme,
       bundles,
+      brandScan,
       validation:
         "Metro/Hermes export only; native compilation, installation, permissions and device interactions still require device acceptance",
       published: false,
@@ -208,6 +222,7 @@ switch (process.argv[2]) {
     break;
   }
   case "verify-android": {
+    assertParityBrand();
     const apk = path.join(root, "artifacts/paseo-dogfood-arm64.apk");
     const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT;
     assert.ok(sdk, "ANDROID_HOME must point to an installed Android SDK");
@@ -227,12 +242,17 @@ switch (process.argv[2]) {
       String(nativeVersion.androidVersionCode),
     );
     assert.equal(/^native-code: (.+)$/m.exec(metadata)?.[1], "'arm64-v8a'");
+    const entry = "assets/index.android.bundle";
+    const jsBundle = readZipEntry(apk, entry);
+    assert.ok(jsBundle, `${entry} is missing from the APK`);
+    const brandScan = assertBrandOnly(brand, [{ label: `APK ${entry}`, bytes: jsBundle }]);
     receipt("android-apk", {
       targetPlatform: "android",
       targetArch: "arm64",
       appId: brand.mobileAppId,
       apk: path.relative(root, apk),
       sha256: await digest(apk),
+      brandScan,
       validation:
         "Native ARM64 diagnostic APK compiled; installation and device acceptance pending",
       releaseSigned: false,
