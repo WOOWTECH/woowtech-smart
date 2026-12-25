@@ -1,3 +1,5 @@
+import { BRAND_LINKS } from "@getpaseo/protocol/brand-links";
+import { PRODUCT_NAME } from "@getpaseo/protocol/brand-name";
 import { expect, test, type Page } from "../support/fixtures";
 import { gotoAppShell, openSettings } from "../support/helpers/app";
 import { openSettingsFromCompactSidebar, openSettingsSection } from "../support/helpers/settings";
@@ -9,6 +11,7 @@ import {
   serveChangelog,
   showAllChanges,
 } from "../support/helpers/changelog";
+import { escapeRegex } from "../support/helpers/regex";
 
 declare global {
   interface Window {
@@ -16,15 +19,16 @@ declare global {
   }
 }
 
-// woowtech smart: the help menu's Discord item opens WoowTech's website and its GitHub item
-// writes to WoowTech support.
-const WEBSITE_DESTINATION = /^https:\/\/aiot\.woowtech\.io\/?(?:[?#]|$)/;
-const SUPPORT_EMAIL = "mailto:woowtech@designsmart.com.tw";
-const CHANGELOG_DESTINATION =
-  /^https:\/\/github\.com\/WOOWTECH\/woowtech-smart-releases\/releases(?:[/?#]|$)/;
+// woowtech smart: the help menu's Discord item opens the brand's website and its GitHub item
+// writes to the brand's support (woowtech's: aiot.woowtech.io and woowtech@designsmart.com.tw).
+const WEBSITE_DESTINATION = new RegExp(`^${escapeRegex(BRAND_LINKS.website)}/?(?:[?#]|$)`);
+const SUPPORT_EMAIL = BRAND_LINKS.supportEmail;
+const CHANGELOG_DESTINATION = new RegExp(`^${escapeRegex(BRAND_LINKS.releases)}(?:[/?#]|$)`);
 // The name and the version are separate cells of a key/value row, so they meet with no space
 // between them in the row's text content.
-const APP_VERSION = /^woowtech smart\s*v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+const APP_VERSION = new RegExp(
+  `^${escapeRegex(PRODUCT_NAME)}\\s*v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$`,
+);
 
 async function openHelpMenu(page: Page): Promise<void> {
   await page.getByTestId("sidebar-help").click();
@@ -48,7 +52,7 @@ async function closeSheet(page: Page, testID: string): Promise<void> {
 // was the website's choice, not the app's. Serve a stub for it and the popup keeps the URL the app
 // opened.
 async function stubWebsite(page: Page): Promise<void> {
-  await page.context().route("https://aiot.woowtech.io/**", (route) =>
+  await page.context().route(`${BRAND_LINKS.website}/**`, (route) =>
     route.fulfill({
       status: 200,
       contentType: "text/html",

@@ -8,6 +8,10 @@ import { test } from "../support/fixtures";
 import { startTailscaleTestDaemon } from "../support/helpers/tailscale-daemon";
 import { startIsolatedHostDaemon } from "../support/helpers/isolated-host-daemon";
 import {
+  PUBLISHED_DAEMONS_PAIR,
+  PUBLISHED_DAEMONS_SKIP_REASON,
+} from "../support/helpers/published-daemon";
+import {
   expectPairingOffer,
   cancelTailscaleTurnOff,
   confirmTailscaleTurnOff,
@@ -60,6 +64,8 @@ test("keeps the pairing QR code inside its compact tile", async ({ page }, testI
 });
 
 test("asks for a host update when Tailscale controls are unavailable", async ({ page }) => {
+  // The host without Tailscale controls is a published upstream daemon (published-daemon.ts).
+  test.skip(!PUBLISHED_DAEMONS_PAIR, PUBLISHED_DAEMONS_SKIP_REASON);
   const daemon = await startIsolatedHostDaemon("pair-device-browser-old-host", {
     publishedVersion: "0.13.0-beta.2",
   });

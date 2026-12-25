@@ -18,6 +18,10 @@ import {
 import { fillComposerDraft } from "../support/helpers/composer";
 import { pressSubmitBeforeTheNextRender } from "../support/helpers/creation";
 import { createAgentTabFromMenu } from "../support/helpers/workspace-tabs";
+import {
+  PUBLISHED_DAEMONS_PAIR,
+  PUBLISHED_DAEMONS_SKIP_REASON,
+} from "../support/helpers/published-daemon";
 
 for (const version of ["0.2.5", "0.7.2", "0.8.0"]) {
   let daemon: Awaited<ReturnType<typeof startIsolatedHostDaemon>>;
@@ -54,6 +58,9 @@ for (const version of ["0.2.5", "0.7.2", "0.8.0"]) {
     },
   });
   test.describe(`published daemon ${version}`, () => {
+    // Published daemons are upstream Paseo's, which another brand's client turns
+    // away by design (published-daemon.ts).
+    test.skip(!PUBLISHED_DAEMONS_PAIR, PUBLISHED_DAEMONS_SKIP_REASON);
     test.beforeAll(async () => {
       test.setTimeout(120_000);
       daemon = await startIsolatedHostDaemon(`srv_creation_${randomUUID()}`, {

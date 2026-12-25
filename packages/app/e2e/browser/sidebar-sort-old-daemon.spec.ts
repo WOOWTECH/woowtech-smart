@@ -3,9 +3,17 @@ import { buildHostWorkspaceRoute } from "../../src/utils/host-routes";
 import { randomUUID } from "node:crypto";
 import { metroTest as test, expect } from "../support/fixtures";
 import { startIsolatedHostDaemon } from "../support/helpers/isolated-host-daemon";
+import {
+  PUBLISHED_DAEMONS_PAIR,
+  PUBLISHED_DAEMONS_SKIP_REASON,
+} from "../support/helpers/published-daemon";
 import { seedWorkspace } from "../support/helpers/seed-client";
 import { buildSeededHost } from "../support/helpers/daemon-registry";
 import { selectSidebarStatusGrouping } from "../support/helpers/sidebar";
+
+// Published daemons are upstream Paseo's, which another brand's client turns
+// away by design (published-daemon.ts).
+test.skip(!PUBLISHED_DAEMONS_PAIR, PUBLISHED_DAEMONS_SKIP_REASON);
 
 test("published old daemon keeps workspace navigation and gates sorting", async ({ page }) => {
   test.setTimeout(180_000);

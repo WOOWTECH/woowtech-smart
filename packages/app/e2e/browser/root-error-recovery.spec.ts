@@ -1,8 +1,9 @@
+import { PRODUCT_NAME } from "@getpaseo/protocol/brand-name";
 import { createServer, type Server } from "node:http";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 
-// The recovery screen's title, with woowtech smart's name in place of Paseo's.
-const ERROR_TITLE = "woowtech smart ran into a problem.";
+// The recovery screen's title, with the brand's name in place of Paseo's.
+const ERROR_TITLE = `${PRODUCT_NAME} ran into a problem.`;
 
 let server: Server;
 let appUrl: string;
