@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { relative as relativePath } from "node:path";
 import test from "node:test";
 
@@ -338,10 +338,25 @@ test("typecheck runs the woowtech fork guards after building the server stack", 
 
 // woowtech smart: the brand guards again with Apporo smart applied (woowtech/README.md section 30).
 // The repository builds woowtech, so the step above cannot see a woowtech name written into shared
-// code; only this one fails on it before it reaches Apporo's release tree.
+// code; only this one fails on it before it reaches Apporo's release tree. The mobile guards that
+// read the applied brand run here too. pairing and push-content run daemon sources that import
+// @getpaseo/protocol's dist, built earlier with woowtech's values, so the protocol package is
+// rebuilt after applying and before they run.
+const APPORO_GUARDS = [
+  "brand-layer",
+  "android-permissions",
+  "brand-colors",
+  "help-links",
+  "icons",
+  "ios-permissions",
+  "names",
+  "pairing",
+  "push-content",
+];
 const APPORO_GUARD_COMMAND =
-  "node woowtech/tools/apply-brand.mjs apporo && " +
-  "WOOWTECH_BRAND=apporo node --test --test-concurrency=1 woowtech/brand-layer.test.mjs";
+  "node woowtech/tools/apply-brand.mjs apporo && npm run build:protocol && " +
+  "WOOWTECH_BRAND=apporo node --test --test-concurrency=1 " +
+  APPORO_GUARDS.map((name) => `woowtech/${name}.test.mjs`).join(" ");
 
 test("typecheck ends with the brand guards run with Apporo smart applied", () => {
   const typecheck = jobBlocks(readFileSync(ciWorkflowPath, "utf8")).get("typecheck") ?? [];
@@ -352,4 +367,10 @@ test("typecheck ends with the brand guards run with Apporo smart applied", () =>
   // Applying a brand rewrites the checkout, so every other step must run before it.
   assert.equal(steps.at(-1), guards[0], "the Apporo guard step must be the last in typecheck");
   assert.deepEqual(guards[0].keys, ["name", "run"]);
+  for (const name of APPORO_GUARDS) {
+    assert.ok(
+      existsSync(new URL(`woowtech/${name}.test.mjs`, repoRoot)),
+      `the Apporo guard step runs woowtech/${name}.test.mjs, which does not exist`,
+    );
+  }
 });

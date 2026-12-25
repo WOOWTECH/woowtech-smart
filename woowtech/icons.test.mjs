@@ -230,9 +230,30 @@ test("the dark splash screen gets its own logo drawables on Android", () => {
   assert.equal(splash[1].dark?.backgroundColor?.toLowerCase(), "#000000");
 });
 
+// Both brands put their logo on a white tile (generate-icons.mjs), so app.config.js gives every
+// brand's adaptive icon the same white background. The applied brand's own iOS and web tiles must
+// be that white as well, or its Android icon would sit on another color than everywhere else.
+const ADAPTIVE_ICON_BACKGROUND = "#ffffff";
+
 test("Android's adaptive icon sits on white", () => {
   const { adaptiveIcon } = expoPrebuildConfig("production").android;
-  assert.equal(adaptiveIcon.backgroundColor.toLowerCase(), "#ffffff");
+  assert.equal(adaptiveIcon.backgroundColor.toLowerCase(), ADAPTIVE_ICON_BACKGROUND);
+});
+
+test("the applied brand's app icon tiles are the white the adaptive icon sits on", () => {
+  const white = rgbOf(ADAPTIVE_ICON_BACKGROUND);
+  for (const file of [`${images}/icon.png`, "packages/app/public/apple-touch-icon.png"]) {
+    const { width, height, rgba } = readPng(repoPath(file));
+    for (const [x, y] of [
+      [0, 0],
+      [width - 1, 0],
+      [0, height - 1],
+      [width - 1, height - 1],
+    ]) {
+      const offset = (y * width + x) * 4;
+      assert.deepEqual([...rgba.subarray(offset, offset + 3)], white, `${file} at ${x},${y}`);
+    }
+  }
 });
 
 test("Android tints the notification icon in the brand color, not Paseo's green", () => {
@@ -244,7 +265,9 @@ test("Android tints the notification icon in the brand color, not Paseo's green"
 });
 
 test("woowtech smart's logo is the WOOW symbol from woowtech/brand", () => {
-  // The design system's symbol, flattened by woowtech/tools/flatten-symbol.py.
+  // The design system's symbol, flattened by woowtech/tools/flatten-symbol.py. This reads
+  // woowtech's JSON whichever brand is applied: Apporo smart's mark has no source file in the
+  // repository to compare with, so only woowtech's paths are checked against one.
   const symbol = readFileSync(repoPath("woowtech/brand/woowtech-symbol-path.svg"), "utf8");
   const { logo } = loadBrand("woowtech");
   assert.equal(logo.viewBox, /viewBox="([^"]+)"/.exec(symbol)?.[1]);
