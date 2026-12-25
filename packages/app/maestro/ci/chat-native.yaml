@@ -26,31 +26,17 @@ appId: ${APP_ID}
 - inputText: ${HOST_PORT}
 - tapOn:
     id: direct-host-submit
-# A hosted simulator can outlast the app's 15 s first probe; retry the same connection twice.
+# Retry explicit connection failures the same way the settings flow does: compact phones show
+# the error inline, wide layouts also raise an alert. retry-direct-connection.yaml owns one retry.
 - extendedWaitUntil:
     notVisible:
       id: welcome-screen
     timeout: 30000
     optional: true
-- runFlow:
-    when:
-      visible: "Connection failed"
+- repeat:
+    times: 2
     commands:
-      - tapOn: "OK"
-      - tapOn:
-          id: direct-host-submit
-      - extendedWaitUntil:
-          notVisible:
-            id: welcome-screen
-          timeout: 30000
-          optional: true
-- runFlow:
-    when:
-      visible: "Connection failed"
-    commands:
-      - tapOn: "OK"
-      - tapOn:
-          id: direct-host-submit
+      - runFlow: retry-direct-connection.yaml
 - extendedWaitUntil:
     notVisible:
       id: welcome-screen
@@ -60,13 +46,12 @@ appId: ${APP_ID}
 - tapOn:
     text: Open
     optional: true
+# The native composer has no test id (composer-input is web only); its placeholder is stable.
 - extendedWaitUntil:
-    visible:
-      id: composer-input
+    visible: "Message, @files, /commands"
     timeout: 60000
 - takeScreenshot: chat-agent-open
-- tapOn:
-    id: composer-input
+- tapOn: "Message, @files, /commands"
 - inputText: ${CHAT_PROMPT}
 - extendedWaitUntil:
     visible: "Send message"
