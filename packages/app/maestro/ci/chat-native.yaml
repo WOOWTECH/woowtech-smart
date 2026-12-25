@@ -1,0 +1,99 @@
+# Chat on a freshly installed candidate: connect to the isolated host, open an agent that
+# run-native.mjs seeded with the deterministic "mock" provider, send a message, see the reply,
+# then restart the app and prove the conversation is still there. Runs with
+# MAESTRO_FLOW=chat-native.yaml SEED_MOCK_AGENT=1; AGENT_URL is the agent's workspace deep link.
+appId: ${APP_ID}
+---
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: welcome-direct-connection
+    timeout: 60000
+- tapOn:
+    id: welcome-direct-connection
+- extendedWaitUntil:
+    visible:
+      id: direct-host-input
+    timeout: 15000
+- tapOn:
+    id: direct-host-input
+- eraseText
+- inputText: "127.0.0.1"
+- tapOn:
+    id: direct-port-input
+- eraseText
+- inputText: ${HOST_PORT}
+- tapOn:
+    id: direct-host-submit
+# A hosted simulator can outlast the app's 15 s first probe; retry the same connection twice.
+- extendedWaitUntil:
+    notVisible:
+      id: welcome-screen
+    timeout: 30000
+    optional: true
+- runFlow:
+    when:
+      visible: "Connection failed"
+    commands:
+      - tapOn: "OK"
+      - tapOn:
+          id: direct-host-submit
+      - extendedWaitUntil:
+          notVisible:
+            id: welcome-screen
+          timeout: 30000
+          optional: true
+- runFlow:
+    when:
+      visible: "Connection failed"
+    commands:
+      - tapOn: "OK"
+      - tapOn:
+          id: direct-host-submit
+- extendedWaitUntil:
+    notVisible:
+      id: welcome-screen
+    timeout: 60000
+- takeScreenshot: chat-connected
+- openLink: ${AGENT_URL}
+- tapOn:
+    text: Open
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: composer-input
+    timeout: 60000
+- takeScreenshot: chat-agent-open
+- tapOn:
+    id: composer-input
+- inputText: ${CHAT_PROMPT}
+- extendedWaitUntil:
+    visible: "Send message"
+    timeout: 15000
+- tapOn: "Send message"
+- extendedWaitUntil:
+    visible:
+      id: user-message
+    timeout: 30000
+- assertVisible: ${CHAT_PROMPT}
+# The mock stream lasts about 2 s and always ends with this line.
+- extendedWaitUntil:
+    visible: ".*end of synthetic stream.*"
+    timeout: 60000
+- takeScreenshot: chat-reply
+# The conversation must survive a cold start.
+- stopApp
+- launchApp:
+    clearState: false
+- openLink: ${AGENT_URL}
+- tapOn:
+    text: Open
+    optional: true
+- extendedWaitUntil:
+    visible: ${CHAT_PROMPT}
+    timeout: 60000
+- extendedWaitUntil:
+    visible: ".*end of synthetic stream.*"
+    timeout: 30000
+- takeScreenshot: chat-persisted

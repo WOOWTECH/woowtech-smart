@@ -19,6 +19,12 @@ const require = createRequire(import.meta.url);
 const { startIsolatedHostDaemon } = require("../../e2e/support/helpers/isolated-host-daemon.ts");
 const { appliedBrand } = require("../../../../woowtech/brands/index.cjs");
 if (typeof startIsolatedHostDaemon !== "function") throw new Error("Host fixture did not load");
+// Chat flow only: the same mock-provider seeding the browser tests use.
+const seedMockAgent = process.env.SEED_MOCK_AGENT === "1";
+const mockAgentHelpers = seedMockAgent ? require("../../e2e/support/helpers/mock-agent.ts") : null;
+const hostRoutes = seedMockAgent ? require("../../src/utils/host-routes.ts") : null;
+// One word and digits: Maestro inputText and text matching both treat it literally.
+const CHAT_PROMPT = "woowchat4321";
 if (process.argv.includes("--check")) {
   console.log("Native test runner and isolated host fixture loaded.");
   process.exit(0);
@@ -33,6 +39,13 @@ const FLOW_CHECKS = {
     "devices and plugin gallery",
     "built-in Tasks settings",
     "native Tasks lane selection",
+  ],
+  "chat-native.yaml": [
+    "direct host connection",
+    "open seeded agent by deep link",
+    "send a message",
+    "mock reply rendered",
+    "conversation survives restart",
   ],
   "ipad-touch-layout.yaml": [
     "direct host connection",
@@ -73,8 +86,10 @@ const ipadLayout = flow === "ipad-touch-layout.yaml";
 let passed = false;
 let measured = null;
 let reverseCreated = false;
+let mockAgent = null;
 try {
   if (process.env.SEED_PROJECT === "1") await seedProject(host.port);
+  if (seedMockAgent) mockAgent = await seedChatAgent(host.port);
   if (platform === "android") {
     await execute("adb", [...adbDeviceArgs(), "reverse", `tcp:${testPort}`, `tcp:${testPort}`], {
       timeout: 15_000,
@@ -97,6 +112,14 @@ try {
       `PLUGIN_SETTINGS_URL=${appliedBrand().scheme}:///settings/hosts/${host.serverId}/plugins/better-paseo/chat-presentation`,
       "-e",
       `TASKS_URL=${appliedBrand().scheme}:///h/${host.serverId}/plugin/better-paseo/surface/tasks`,
+      ...(mockAgent
+        ? [
+            "-e",
+            `AGENT_URL=${appliedBrand().scheme}://${hostRoutes.buildHostAgentDetailRoute(host.serverId, mockAgent.agentId, mockAgent.workspaceId)}`,
+            "-e",
+            `CHAT_PROMPT=${CHAT_PROMPT}`,
+          ]
+        : []),
       "--format",
       "junit",
       "--output",
@@ -160,6 +183,7 @@ try {
       path.join(evidence, "daemon.log"),
     ).catch(() => undefined);
     try {
+      if (mockAgent) await mockAgent.cleanup().catch(() => undefined);
       if (gate) await gate.close();
     } finally {
       await host.close();
@@ -235,6 +259,22 @@ async function executeRetryCase(faultGate) {
     mode: 0o600,
   });
   return result;
+}
+
+/** Seeds a temp repo with a ready mock-provider agent; the daemon answers 503 until its worker is up. */
+async function seedChatAgent(port) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await mockAgentHelpers.seedMockAgentWorkspace({
+        repoPrefix: "native-chat-",
+        title: "Native chat",
+        port,
+      });
+    } catch (error) {
+      if (attempt >= 30) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+  }
 }
 
 /** Registers a small demo project, so the sidebar shows a project row with its plus. */

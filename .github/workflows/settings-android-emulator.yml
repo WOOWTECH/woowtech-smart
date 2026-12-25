@@ -29,6 +29,11 @@ on:
         type: choice
         default: none
         options: [none, recovered, exhausted]
+      flow:
+        description: settings runs the settings flow; chat sends a message to a seeded mock agent (iPhone and Android)
+        type: choice
+        default: settings
+        options: [settings, chat]
   workflow_call:
     inputs:
       platform:
@@ -49,6 +54,9 @@ on:
       retry_case:
         type: string
         default: none
+      flow:
+        type: string
+        default: settings
 
 permissions:
   contents: read
@@ -73,6 +81,7 @@ jobs:
       WOOWTECH_BRAND: ${{ matrix.brand }}
       NODE_OPTIONS: "--max-old-space-size=4096"
       MAESTRO_CLI_NO_ANALYTICS: "1"
+      NATIVE_FLOW: ${{ inputs.flow || 'settings' }}
       # The hosted iPad simulator can take minutes to start Maestro's XCUITest driver.
       MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
     steps:
@@ -222,6 +231,7 @@ jobs:
           timeout 120 adb install "$APK_PATH"
           timeout 15 adb logcat -c
           if [[ -n "${MAESTRO_RETRY_CASE:-}" ]]; then export RETRY_TEST_DEVICE_OWNED=1; fi
+          if [[ "$NATIVE_FLOW" == chat ]]; then export MAESTRO_FLOW=chat-native.yaml SEED_MOCK_AGENT=1; fi
           node --import tsx packages/app/maestro/ci/run-native.mjs android
       - name: Generate iOS simulator project
         if: matrix.platform == 'ios' && inputs.ios_app_run_id == ''
@@ -237,7 +247,8 @@ jobs:
           export IOS_DEVICE="${{ inputs.ios_device || 'iphone' }}"
           # An iPad mini leaves a docked pane narrower than two full home tiles, the case the fit covers.
           export DEVICE_ID=$(node -e 'const fs=require("fs"); const all=Object.values(JSON.parse(fs.readFileSync(process.env.EVIDENCE+"/simulators.json")).devices).flat().filter(d=>d.isAvailable); const ipad=process.env.IOS_DEVICE==="ipad"; const d=ipad ? (all.find(d=>d.name.startsWith("iPad mini"))??all.find(d=>d.name.startsWith("iPad"))) : all.find(d=>d.name.startsWith("iPhone")); if(!d)throw Error("No available "+(ipad?"iPad":"iPhone")+" simulator"); console.log(d.udid)')
-          if [[ "$IOS_DEVICE" == ipad ]]; then export MAESTRO_FLOW=ipad-touch-layout.yaml SEED_PROJECT=1; fi
+          if [[ "$IOS_DEVICE" == ipad ]]; then export MAESTRO_FLOW=ipad-touch-layout.yaml SEED_PROJECT=1;
+          elif [[ "$NATIVE_FLOW" == chat ]]; then export MAESTRO_FLOW=chat-native.yaml SEED_MOCK_AGENT=1; fi
           xcrun simctl boot "$DEVICE_ID"
           xcrun simctl bootstatus "$DEVICE_ID" -b
           if [[ -n "$CANDIDATE_RUN_ID" ]]; then
