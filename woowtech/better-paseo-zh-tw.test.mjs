@@ -9,6 +9,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
+import { TERM_FIXES } from "./tools/zh-tw-terms.mjs";
+
 const clientRoot = fileURLToPath(new URL("../plugins/better-paseo/client/", import.meta.url));
 
 // Mainland wording and the Taiwan wording the app's own zh-TW uses. Words the app's zh-TW also
@@ -75,6 +77,17 @@ const MAINLAND_TERMS = {
   選中: "選取",
   點擊: "點選",
   命令: "指令",
+  // Device words: Taiwan says 手機, 桌面版 and 網頁版, never 移動端, 桌面端 or 網頁端.
+  預覽端: "預覽裝置",
+  手機端: "手機",
+  服務端: "伺服器端",
+  各端: "各用戶端",
+  聊天展示: "聊天顯示",
+  匯總: "彙整",
+  識別: "辨識",
+  普通: "一般",
+  復用: "重複使用",
+  官方包: "官方套件",
   "“": "「",
   "”": "」",
 };
@@ -133,6 +146,43 @@ test("Better Paseo's Traditional Chinese uses Taiwan wording", () => {
     return Object.entries(MAINLAND_TERMS)
       .filter(([term]) => checked.includes(term))
       .map(([term, taiwan]) => `${where}: ${term} → ${taiwan}`);
+  });
+  assert.deepEqual(offending, []);
+});
+
+// The app's own zh-TW generator fixes OpenCC's output with woowtech/tools/zh-tw-terms.mjs
+// (移動端 → 手機, 桌面端 → 桌面版, 網頁端 → 網頁版, 終端 → 終端機, 計劃 → 計畫…). The plugin's
+// hand-written zh-TW must already read the way those fixes would leave it, so a term fixed for the
+// app is fixed here too. Only the Chinese-to-Chinese fixes that apply everywhere are used: the
+// English-noun and context-dependent ones (tabs, schedules, notifications) need the generator's
+// key and English source.
+const CHINESE = /[㐀-鿿“”‘’]/;
+const APP_TERM_FIXES = TERM_FIXES.filter(
+  (fix) => !fix.when && CHINESE.test(typeof fix.find === "string" ? fix.find : fix.find.source),
+);
+
+function withAppTermFixes(text) {
+  let fixed = text;
+  for (const fix of APP_TERM_FIXES) {
+    fixed =
+      typeof fix.find === "string"
+        ? fixed.replaceAll(fix.find, fix.replace)
+        : fixed.replace(fix.find, fix.replace);
+  }
+  return fixed;
+}
+
+test("the app's term fixes cover the device words", () => {
+  // Guards the filter above: an empty list would let the next check pass.
+  for (const term of ["移動端", "桌面端", "網頁端", "遠程", "界面", "接口", "改動"]) {
+    assert.notEqual(withAppTermFixes(term), term, term);
+  }
+});
+
+test("Better Paseo's Traditional Chinese already has the app's term fixes", () => {
+  const offending = traditionalStrings().flatMap(({ where, text }) => {
+    const fixed = withAppTermFixes(text);
+    return fixed === text ? [] : [`${where}: ${text.slice(0, 40)} → ${fixed.slice(0, 40)}`];
   });
   assert.deepEqual(offending, []);
 });

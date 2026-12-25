@@ -131,6 +131,12 @@ export const TERM_FIXES = [
   { find: "桌面端", replace: "桌面版" },
   { find: "移動端", replace: "手機" },
   { find: "移動應用程式", replace: "行動應用程式" },
+  { find: "網頁端", replace: "網頁版" },
+  { find: "手機端", replace: "手機" },
+  { find: "遠程", replace: "遠端" },
+  { find: "界面", replace: "介面" },
+  { find: "接口", replace: "介面" },
+  { find: "改動", replace: "變更" },
   // Push notifications are 推播; a Git push stays 推送.
   { find: "推送", replace: "推播", when: aboutNotifications },
   // Quit is 結束 on Taiwanese macOS; signing out is 登出.

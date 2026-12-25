@@ -119,7 +119,7 @@ test("Traditional Chinese uses Taiwanese terms, not English nouns", () => {
 // (Settings > Notifications, the desktop welcome). A Git push stays 推送.
 test("Traditional Chinese has no mainland notification or device words", () => {
   const mainland = [...committedTraditional()].filter(([, text]) =>
-    /審批|移動端|移動應用|推送通知|推送偏好/.test(text),
+    /審批|移動端|桌面端|網頁端|手機端|移動應用|推送通知|推送偏好/.test(text),
   );
   assert.deepEqual(mainland, []);
   const notification = { key: "settings.notifications.legacyHostTitle", english: "" };

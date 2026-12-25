@@ -345,15 +345,15 @@ const STRINGS = {
     modes: { free: "免費翻譯", openai: "OpenAI 相容", agent: "Agent" },
     agentStatus: "暫不可用",
     modeNotes: {
-      free: "Google、微軟等公開的機器翻譯接口。無需 Key，由目前裝置直接請求。",
-      openai: "填寫 API 地址、Key 和模型，用大模型翻譯，可自訂 Prompt。",
+      free: "Google、微軟等公開的機器翻譯介面。無需 Key，由目前裝置直接請求。",
+      openai: "填寫 API 位址、Key 和模型，用大模型翻譯，可自訂 Prompt。",
       agent: "用 App 已登入的 Provider 和模型翻譯，不需要另配 Key。",
     },
     agentWaiting:
       "需要新版 App。Agent 翻譯要求主機能啟動一個不帶任何工具的 helper agent（不讀檔案、不跑指令、不連 MCP），防止被翻譯的文字誘導 agent 執行操作。這項能力在 Paseo 上游 PR（getpaseo/paseo#10394）中，合併並發佈後這裡會開放。在此之前，請使用免費翻譯或 OpenAI 相容方式。",
     serviceTitle: "翻譯服務",
     serviceDescription:
-      "這些是廠商網頁或瀏覽器內建翻譯使用的非公開接口，沒有服務保證，可能限流或停用。失敗時可換一個服務，或改用 OpenAI 相容方式。",
+      "這些是廠商網頁或瀏覽器內建翻譯使用的非公開介面，沒有服務保證，可能限流或停用。失敗時可換一個服務，或改用 OpenAI 相容方式。",
     services: {
       automatic: "自動",
       microsoft: "微軟",
@@ -362,10 +362,10 @@ const STRINGS = {
       yandex: "Yandex",
     },
     serviceNotes: {
-      microsoft: "Microsoft Edge 內建的翻譯接口。",
-      google: "Chrome 網頁翻譯使用的接口。",
+      microsoft: "Microsoft Edge 內建的翻譯介面。",
+      google: "Chrome 網頁翻譯使用的介面。",
       tencent: "騰訊 TranSmart，中英互譯表現較好，支援的目標語言較少。",
-      yandex: "Yandex 瀏覽器內建的翻譯接口。",
+      yandex: "Yandex 瀏覽器內建的翻譯介面。",
     },
     automaticNote: (order: string) =>
       `目前裝置依次嘗試 ${order}。服務失敗時，同一段文字可能會傳送給下一個服務。`,
@@ -378,7 +378,7 @@ const STRINGS = {
       `連接成功：${service} 將「Hello, world」譯為「${result}」，用時 ${seconds} 秒。`,
     serviceTestFailed: (error: string) => `無法使用該服務：${error}`,
     targetTitle: "目標語言",
-    targetDescription: "預設跟隨目前界面語言，可在下拉選單中按語言名或程式碼搜尋。",
+    targetDescription: "預設跟隨目前介面語言，可在下拉選單中按語言名或程式碼搜尋。",
     targetPlaceholder: "搜尋語言名稱或程式碼...",
     targetEmpty: "沒有相符的語言",
     testConnection: "測試連接",
@@ -388,12 +388,12 @@ const STRINGS = {
     testFailed: "連接失敗：",
     saveSuccess: "設定已儲存。",
     testing: "正在測試連接...",
-    testMissing: "請先填寫 API 地址和模型。",
+    testMissing: "請先填寫 API 位址和模型。",
     saveFailed: "設定儲存失敗。",
     showKey: "顯示 API Key",
     hideKey: "隱藏 API Key",
     endpointTitle: "API Base URL",
-    endpointDescription: "填寫服務商提供的 API 地址。遠程服務需要使用 HTTPS。",
+    endpointDescription: "填寫服務商提供的 API 位址。遠端服務需要使用 HTTPS。",
     endpointPlaceholder: "https://api.example.com/v1",
     endpointEmpty: "未設定端點：不會翻譯，也不會傳送任何內容。",
     endpointTarget: (url: string) => `主機會把選取的文字傳送到 POST ${url}。`,
@@ -402,7 +402,7 @@ const STRINGS = {
     problems: {
       invalid_url: "不是有效的 URL。",
       unsupported_protocol: "請使用 https://（本機可用 http://）。",
-      insecure_remote: "遠程端點必須使用 https://。http:// 僅限 localhost、127.0.0.1 和 ::1。",
+      insecure_remote: "遠端端點必須使用 https://。http:// 僅限 localhost、127.0.0.1 和 ::1。",
       embedded_credentials: "請從 URL 中去掉使用者名或密碼，改在下方儲存 API Key。",
       query_or_fragment: "請從 URL 中去掉查詢參數或片段。",
     } satisfies Record<TranslationEndpointProblem, string>,
@@ -421,7 +421,7 @@ const STRINGS = {
       `已儲存的 Key 屬於 ${origin}。在為目前端點儲存 Key 或清除它之前，翻譯會被拒絕。`,
     keyNeedsEndpoint: "請先設定有效端點再儲存 Key。",
     keyEndpointPending:
-      "上方端點尚未儲存。請先離開輸入框或按 Enter 鍵儲存端點，再儲存 Key；Key 只綁定已儲存的地址。",
+      "上方端點尚未儲存。請先離開輸入框或按 Enter 鍵儲存端點，再儲存 Key；Key 只綁定已儲存的位址。",
     promptTitle: "翻譯 Prompt",
     promptDescription: "模型翻譯時遵循的指令，開啟編輯器即可檢視或修改。",
     editPrompt: "編輯 Prompt",
@@ -445,7 +445,7 @@ const STRINGS = {
       },
       {
         label: "工作階段快取",
-        text: "譯文僅快取在目前用戶端工作階段記憶體中；再次選取相同文字時直接復用，換服務或目標語言後失效。",
+        text: "譯文僅快取在目前用戶端工作階段記憶體中；再次選取相同文字時直接重複使用，換服務或目標語言後失效。",
       },
     ],
     tips: [
@@ -463,7 +463,7 @@ const STRINGS = {
       },
       {
         label: "工作階段快取",
-        text: "譯文僅快取在目前用戶端工作階段記憶體中；再次選取相同文字時直接復用，翻譯設定變更後失效。",
+        text: "譯文僅快取在目前用戶端工作階段記憶體中；再次選取相同文字時直接重複使用，翻譯設定變更後失效。",
       },
     ],
   },
