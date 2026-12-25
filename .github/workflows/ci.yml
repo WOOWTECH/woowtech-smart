@@ -210,10 +210,14 @@ jobs:
 
       # woowtech smart: the brand guards again with Apporo smart applied, the way its release tree
       # builds (woowtech/README.md section 30). The fork guards above run on woowtech and cannot see
-      # a woowtech name written into shared code; this step fails on it. Applying a brand rewrites
-      # the checkout, so it stays the last step (scripts/ci-workflow.test.mjs).
+      # a woowtech name written into shared code; this step fails on it. It also runs the mobile
+      # guards that read the applied brand, so they check Apporo smart's names, icons, permission
+      # strings, links, pairing and push relay too. pairing and push-content run daemon sources that
+      # read @getpaseo/protocol's dist, which "Build server stack" built with woowtech's values, so
+      # the protocol package is rebuilt after applying. Applying a brand rewrites the checkout, so
+      # it stays the last step (scripts/ci-workflow.test.mjs).
       - name: Check the brand guards with Apporo smart applied
-        run: node woowtech/tools/apply-brand.mjs apporo && WOOWTECH_BRAND=apporo node --test --test-concurrency=1 woowtech/brand-layer.test.mjs
+        run: node woowtech/tools/apply-brand.mjs apporo && npm run build:protocol && WOOWTECH_BRAND=apporo node --test --test-concurrency=1 woowtech/brand-layer.test.mjs woowtech/android-permissions.test.mjs woowtech/brand-colors.test.mjs woowtech/help-links.test.mjs woowtech/icons.test.mjs woowtech/ios-permissions.test.mjs woowtech/names.test.mjs woowtech/pairing.test.mjs woowtech/push-content.test.mjs
 
   server-tests-ubuntu:
     name: server-tests (ubuntu-latest)

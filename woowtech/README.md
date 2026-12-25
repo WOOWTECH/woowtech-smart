@@ -2078,6 +2078,7 @@ owner 2026-10-15 決定做 Apporo 品牌版，程式照 Apporo platform 的做�
     - 出貨的原始碼裡沒有另一個品牌的字樣，Apporo 版裡不能有 woowtech、渥屋、woowtech.io、#6183fc，渥屋版裡不能有 Apporo。
     - 打包時會跑的檔案也一樣：after-pack、after-sign、Windows 簽章 hook、`installer.nsh`、打開 App 的冒煙測試。CI 的 typecheck 最後一步套用 Apporo 跑這個檔（2026-11-06 起）。
   - 其他守門的期望值都改成讀目前套用的品牌。
+  - CI 的 typecheck 最後一步（2026-12-25 起）套用 Apporo 之後，先重建 `packages/protocol` 的 dist（`npm run build:protocol`：`pairing` 和 `push-content` 跑的 daemon 原始碼從 dist 讀品牌值，不重建會讀到前面步驟建的渥屋值），再跑讀品牌的手機守門：`brand-layer`、`android-permissions`、`brand-colors`、`help-links`、`icons`、`ios-permissions`、`names`、`pairing`、`push-content`。改這一步要同時改 `scripts/ci-workflow.test.mjs` 的 `APPORO_GUARD_COMMAND`。
   - Apporo 的發版樹套用之後，用 `WOOWTECH_BRAND=apporo` 跑全部守門。
 - **改品牌的值**：改 JSON，跑 `node woowtech/tools/apply-brand.mjs woowtech` 重產 `brand-values.ts`，再跑守門。
 - **不改的內部命名**：使用者看不到，改了只會讓上游合併一直衝突。包括 `woowtech-*.ts` 檔名、`WOOWTECH_*` 環境變數、i18n 的 `woowtech.*` key、`woowtechPush` 旗標、Firestore 集合和 Cloud Run 服務名。
