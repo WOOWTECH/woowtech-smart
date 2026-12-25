@@ -14,3 +14,12 @@ test("the Android app does not ask to display over other apps", () => {
   );
   assert.ok(!android.permissions.some((permission) => permission.endsWith("SYSTEM_ALERT_WINDOW")));
 });
+
+// expo-audio 57 defaults enableBackgroundPlayback to true, which declares a mediaPlayback
+// foreground service. Google Play makes every foreground-service type a declaration with a video,
+// and the app never plays audio in the background, so app.config.js turns it off.
+test("the Android app declares no foreground service", () => {
+  const { android } = expoPrebuildConfig("production");
+  const fgs = android.permissions.filter((permission) => permission.includes("FOREGROUND_SERVICE"));
+  assert.deepEqual(fgs, [], `permissions: ${android.permissions}`);
+});

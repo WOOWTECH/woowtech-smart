@@ -275,7 +275,12 @@ export default {
       ],
       ...buildProfile.notificationPlugins,
       [withWoowtechPush, { disableSPM: true }],
-      "expo-audio",
+      // woowtech smart: expo-audio 57 turns background playback on by default, which adds a
+      // mediaPlayback foreground service (FOREGROUND_SERVICE, FOREGROUND_SERVICE_MEDIA_PLAYBACK,
+      // AudioControlsService) on Android and UIBackgroundModes "audio" on iOS. The app only plays
+      // and records audio while it is open, and Google Play asks for a foreground-service
+      // declaration with a video for every type the manifest declares (0.10.1 had none).
+      ["expo-audio", { enableBackgroundPlayback: false, enableBackgroundRecording: false }],
       [
         "expo-gradle-jvmargs",
         {

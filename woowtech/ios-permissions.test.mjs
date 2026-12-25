@@ -37,3 +37,12 @@ for (const variant of ["production", "development"]) {
     }
   });
 }
+
+// expo-audio 57 adds UIBackgroundModes "audio" when background playback or recording is on
+// (its default). The app only plays and records while it is open, and App Review rejects
+// background modes an app does not use (guideline 2.5.4), so app.config.js turns both off.
+test("iOS declares no background audio mode", () => {
+  const { ios } = expoIntrospectedConfig("production");
+  const modes = ios.infoPlist.UIBackgroundModes ?? [];
+  assert.ok(!modes.includes("audio"), `UIBackgroundModes: ${modes}`);
+});
