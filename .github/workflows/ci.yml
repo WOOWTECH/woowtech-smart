@@ -14,6 +14,11 @@ on:
         description: "Also run the Playwright browser tests (4 long shards)"
         type: boolean
         default: false
+      test_brand:
+        description: "Brand applied before the app unit tests and the Playwright shards (manual runs only)"
+        type: choice
+        default: woowtech
+        options: [woowtech, apporo]
       run_native_parity:
         description: "Build both brands for desktop and export iOS/Android candidates (no publishing)"
         type: boolean
@@ -442,6 +447,11 @@ jobs:
       - name: Install dependencies with retry
         run: node scripts/npm-retry.mjs ci
 
+      - name: Apply the selected test brand
+        # woowtech smart: a manual run can verify Apporo smart's app the way its release tree builds it.
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.test_brand == 'apporo' }}
+        run: node woowtech/tools/apply-brand.mjs apporo && echo "WOOWTECH_BRAND=apporo" >> "$GITHUB_ENV"
+
       - name: Install Playwright browsers
         timeout-minutes: 10
         run: npx playwright install chromium
@@ -517,6 +527,11 @@ jobs:
 
       - name: Install dependencies with retry
         run: node scripts/npm-retry.mjs ci
+
+      - name: Apply the selected test brand
+        # woowtech smart: a manual run can verify Apporo smart's app the way its release tree builds it.
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.test_brand == 'apporo' }}
+        run: node woowtech/tools/apply-brand.mjs apporo && echo "WOOWTECH_BRAND=apporo" >> "$GITHUB_ENV"
 
       - name: Install Playwright browsers
         timeout-minutes: 10

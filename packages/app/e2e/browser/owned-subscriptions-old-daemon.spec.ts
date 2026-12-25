@@ -8,6 +8,10 @@ import { buildHostWorkspaceRoute } from "../../src/utils/host-routes";
 import { metroTest as test, expect, type Page } from "../support/fixtures";
 import { buildCreateAgentPreferences, buildSeededHost } from "../support/helpers/daemon-registry";
 import { startIsolatedHostDaemon } from "../support/helpers/isolated-host-daemon";
+import {
+  PUBLISHED_DAEMONS_PAIR,
+  PUBLISHED_DAEMONS_SKIP_REASON,
+} from "../support/helpers/published-daemon";
 import type { MockAgentWorkspace } from "../support/helpers/mock-agent";
 import { seedWorkspace } from "../support/helpers/seed-client";
 import {
@@ -18,6 +22,10 @@ import {
   expectTimelinePromptVisible,
   userScrollsTimelineToHistoryStart,
 } from "../support/helpers/timeline-pagination";
+
+// Published daemons are upstream Paseo's, which another brand's client turns
+// away by design (published-daemon.ts).
+test.skip(!PUBLISHED_DAEMONS_PAIR, PUBLISHED_DAEMONS_SKIP_REASON);
 
 interface PublishedDaemonAgent {
   serverId: string;
