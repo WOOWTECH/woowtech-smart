@@ -1,0 +1,85 @@
+# Chat on a freshly installed candidate: connect to the isolated host, open an agent that
+# run-native.mjs seeded with the deterministic "mock" provider, send a message, see the reply,
+# then restart the app and prove the conversation is still there. Runs with
+# MAESTRO_FLOW=chat-native.yaml SEED_MOCK_AGENT=1; AGENT_URL is the agent's workspace deep link.
+appId: ${APP_ID}
+---
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: welcome-direct-connection
+    timeout: 60000
+- tapOn:
+    id: welcome-direct-connection
+- extendedWaitUntil:
+    visible:
+      id: direct-host-input
+    timeout: 15000
+- tapOn:
+    id: direct-host-input
+- eraseText
+- inputText: "127.0.0.1"
+- tapOn:
+    id: direct-port-input
+- eraseText
+- inputText: ${HOST_PORT}
+- tapOn:
+    id: direct-host-submit
+# Retry explicit connection failures the same way the settings flow does: compact phones show
+# the error inline, wide layouts also raise an alert. retry-direct-connection.yaml owns one retry.
+- extendedWaitUntil:
+    notVisible:
+      id: welcome-screen
+    timeout: 30000
+    optional: true
+- repeat:
+    times: 2
+    commands:
+      - runFlow: retry-direct-connection.yaml
+- extendedWaitUntil:
+    notVisible:
+      id: welcome-screen
+    timeout: 60000
+- takeScreenshot: chat-connected
+- openLink: ${AGENT_URL}
+- tapOn:
+    text: Open
+    optional: true
+# The native composer has no test id (composer-input is web only). Android exposes its placeholder,
+# iOS only its accessibility label ("Message agent..."); match either.
+- extendedWaitUntil:
+    visible: "(Message agent.*|Message, @files, /commands)"
+    timeout: 60000
+- takeScreenshot: chat-agent-open
+- tapOn: "(Message agent.*|Message, @files, /commands)"
+- inputText: ${CHAT_PROMPT}
+- extendedWaitUntil:
+    visible: "Send message"
+    timeout: 15000
+- tapOn: "Send message"
+- extendedWaitUntil:
+    visible:
+      id: user-message
+    timeout: 30000
+- assertVisible: ${CHAT_PROMPT}
+# The mock stream lasts about 2 s and always ends with this line.
+- extendedWaitUntil:
+    visible: ".*end of synthetic stream.*"
+    timeout: 60000
+- takeScreenshot: chat-reply
+# The conversation must survive a cold start.
+- stopApp
+- launchApp:
+    clearState: false
+- openLink: ${AGENT_URL}
+- tapOn:
+    text: Open
+    optional: true
+- extendedWaitUntil:
+    visible: ${CHAT_PROMPT}
+    timeout: 60000
+- extendedWaitUntil:
+    visible: ".*end of synthetic stream.*"
+    timeout: 30000
+- takeScreenshot: chat-persisted
