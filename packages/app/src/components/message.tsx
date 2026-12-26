@@ -689,15 +689,18 @@ export const AssistantTurnFooter = memo(function AssistantTurnFooter({
       {getContent || canFork || hasMetrics ? (
         <View style={assistantTurnFooterStylesheet.actions}>
           {getContent ? (
-            <TurnCopyButton
-              getContent={getContent}
-              containerStyle={assistantTurnFooterStylesheet.copyButton}
-            />
+            <>
+              <TurnCopyButton
+                getContent={getContent}
+                containerStyle={assistantTurnFooterStylesheet.copyButton}
+              />
+              {/* woowtech smart: one report entry per completed turn, after Copy (Play
+                  AI-Generated Content policy, App Review Guideline 1.2); privacy policy section 5
+                  describes what it sends. */}
+              <AiContentReportAction getContent={getContent} />
+            </>
           ) : null}
           {canFork ? <AssistantForkMenu onFork={handleFork} /> : null}
-          {/* woowtech smart: one report entry per completed turn (Play AI-Generated Content policy,
-              App Review Guideline 1.2); privacy policy section 5 describes what it sends. */}
-          {getContent ? <AiContentReportAction getContent={getContent} /> : null}
           {hasMetrics ? <TurnMetricsButton metrics={metrics} /> : null}
         </View>
       ) : null}

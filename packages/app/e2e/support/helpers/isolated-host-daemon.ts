@@ -13,7 +13,6 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { WebSocket } from "ws";
-import { PUBLISHED_DAEMONS_PAIR, PUBLISHED_DAEMONS_SKIP_REASON } from "./published-daemon";
 import { withDisabledE2ESpeechEnv } from "./speech-env";
 import { killProcessTree, spawnTsx } from "./spawn-node";
 
@@ -159,8 +158,13 @@ export async function startIsolatedHostDaemon(
 ): Promise<IsolatedHostDaemon> {
   // Fail fast instead of timing out on a connection this brand's client refuses: a test that
   // needs a published daemon skips with PUBLISHED_DAEMONS_PAIR (published-daemon.ts).
-  if (options.publishedVersion && !PUBLISHED_DAEMONS_PAIR) {
-    throw new Error(PUBLISHED_DAEMONS_SKIP_REASON);
+  // Loaded only here: it imports the built protocol package, which the native runner's pre-build
+  // check (maestro/ci/run-native.mjs --check) loads this file without.
+  if (options.publishedVersion) {
+    const { PUBLISHED_DAEMONS_PAIR, PUBLISHED_DAEMONS_SKIP_REASON } = await import(
+      "./published-daemon"
+    );
+    if (!PUBLISHED_DAEMONS_PAIR) throw new Error(PUBLISHED_DAEMONS_SKIP_REASON);
   }
   let port = await getAvailableHostDaemonPort();
 
