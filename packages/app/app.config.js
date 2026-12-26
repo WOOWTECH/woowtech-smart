@@ -275,7 +275,12 @@ export default {
       ],
       ...buildProfile.notificationPlugins,
       [withWoowtechPush, { disableSPM: true }],
-      "expo-audio",
+      // woowtech smart: expo-audio 57 turns background playback on by default, which adds a
+      // mediaPlayback foreground service (FOREGROUND_SERVICE, FOREGROUND_SERVICE_MEDIA_PLAYBACK,
+      // AudioControlsService) on Android and UIBackgroundModes "audio" on iOS. The app only plays
+      // and records audio while it is open, and Google Play asks for a foreground-service
+      // declaration with a video for every type the manifest declares (0.10.1 had none).
+      ["expo-audio", { enableBackgroundPlayback: false, enableBackgroundRecording: false }],
       [
         "expo-gradle-jvmargs",
         {
@@ -289,6 +294,11 @@ export default {
           android: {
             minSdkVersion: 29,
             kotlinVersion: "2.1.20",
+            // woowtech smart: R8 for release builds. Google Play's DEX code optimization threshold
+            // (25% optimization/shrinking/obfuscation coverage, enforced from February 2027; 0.8.1 and
+            // 0.10.1 measured 1%) and the AAB then carries the mapping file Play asks for. Resource
+            // shrinking stays off until a release build has been regression-tested with it.
+            enableMinifyInReleaseBuilds: true,
             // Allow HTTP connections for local network hosts in release builds
             usesCleartextTraffic: true,
           },

@@ -91,7 +91,7 @@ const STRINGS: Readonly<
     levels: { simple: "簡潔", standard: "標準", detailed: "詳細" },
     descriptions: {
       simple: "只看對話和結果",
-      standard: "匯總改動，列出失敗",
+      standard: "彙整變更，列出失敗",
       detailed: "顯示每一步",
     },
     command: "切換對話裡顯示多少工作過程",

@@ -1667,7 +1667,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
           : language === "zh"
             ? `${props.todo.completed}/${props.todo.total} 项任务`
             : `${props.todo.completed}/${props.todo.total} tasks`;
-    const todoHint = `${props.todo.source === "plan" ? (language === "zh-TW" ? "來自計劃 · " : language === "zh" ? "来自计划 · " : "From plan · ") : ""}${strings.todoHint(label, todoExpanded)}`;
+    const todoHint = `${props.todo.source === "plan" ? (language === "zh-TW" ? "來自計畫 · " : language === "zh" ? "来自计划 · " : "From plan · ") : ""}${strings.todoHint(label, todoExpanded)}`;
     pills.push(
       <PillButton
         key="todo"

@@ -422,11 +422,27 @@ async function expectTimingInsideFooter(page: Page): Promise<void> {
   expect(paintedLines.every(Boolean)).toBe(true);
 }
 
+// woowtech smart: the footer carries one more control after Copy, the AI content report entry.
+// Widen each case by that control and its gap so the label keeps the room upstream tests.
+async function reportEntryWidth(page: Page): Promise<number> {
+  const footer = page.getByTestId("turn-footer").last();
+  const copy = footer.getByRole("button", { name: /Copy turn/ });
+  const report = footer.getByRole("button", { name: /^(Report|回報)$/ });
+  // The entry renders with the Copy control; wait for both before measuring.
+  await expect(copy).toBeVisible();
+  await expect(report).toBeVisible();
+  const reportBox = await report.boundingBox();
+  const copyBox = await copy.boundingBox();
+  if (!reportBox || !copyBox) return 0;
+  return reportBox.width + Math.max(0, reportBox.x - (copyBox.x + copyBox.width));
+}
+
 async function expectFooterWithinWidth(page: Page, width: number): Promise<void> {
   const footer = page.getByTestId("turn-footer").last();
+  const extra = await reportEntryWidth(page);
   await footer.evaluate((element, availableWidth) => {
     element.style.width = `${availableWidth}px`;
-  }, width);
+  }, width + extra);
   const label = page.getByRole("button", { name: /^Worked for/ }).last();
   await expect(label).toBeVisible();
   await expectTimingInsideFooter(page);

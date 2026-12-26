@@ -105,18 +105,18 @@ const WORDS = {
   "zh-TW": {
     afterFirstReply: "自動改善新任務標題",
     afterFirstReplyHint: "自動根據傳送的內容改善標題。",
-    disableThinking: "關閉標題生成思考模式",
+    disableThinking: "關閉標題產生思考模式",
     thinkingHint: "關閉思考或使用最低支援等級；關閉此開關則跟隨 agent 或自訂等級。",
     automaticThinking: "關閉或最低支援等級",
     customModel: "自訂自動標題模型",
-    followSource: "關閉時跟隨卡片所屬 agent 的 Provider、模型和思考等級；儲存後同步至主機各端。",
+    followSource: "關閉時跟隨卡片所屬 agent 的 Provider、模型和思考等級；儲存後各用戶端同步。",
     title: "自動更新標題",
     prompt: "Prompt",
-    promptHint: "生成標題時遵循的指令，開啟編輯器即可檢視或修改。",
+    promptHint: "產生標題時遵循的指令，開啟編輯器即可檢視或修改。",
     tips: [
       {
-        label: "生成方式",
-        text: "生成標題時，對話摘錄和標題提示詞會傳送給輔助 Agent。預設使用卡片的 Provider 和模型；開啟自訂後使用所選模型。手動生成標題時同樣會傳送。",
+        label: "產生方式",
+        text: "產生標題時，對話摘錄和標題提示詞會傳送給輔助 Agent。預設使用卡片的 Provider 和模型；開啟自訂後使用所選模型。手動產生標題時同樣會傳送。",
       },
       {
         label: "推薦模型",
@@ -130,7 +130,7 @@ const WORDS = {
     loading: "正在載入…",
     retry: "重試",
     loadError: "標題設定載入失敗。",
-    saveError: "設定已在別處更改或儲存失敗，已重新載入最新內容。",
+    saveError: "設定已在別處變更或儲存失敗，已重新載入最新內容。",
     editPrompt: "編輯 Prompt",
     save: "儲存",
     cancel: "取消",

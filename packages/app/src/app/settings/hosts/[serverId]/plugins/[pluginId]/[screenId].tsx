@@ -3,6 +3,8 @@ import { useMemo } from "react";
 import { useLocalSearchParams } from "expo-router";
 import { HostRouteBootstrapBoundary } from "@/components/host-route-bootstrap-boundary";
 import SettingsScreen from "@/screens/settings-screen";
+import { pluginClientCodeAllowed } from "@/plugins/woowtech-ios-plugin-policy";
+import { IosPluginPageRedirect } from "@/plugins/woowtech-ios-plugin-redirect";
 
 export default function PluginSettingsRoute() {
   const { serverId, pluginId, screenId } = useLocalSearchParams<{
@@ -14,6 +16,8 @@ export default function PluginSettingsRoute() {
     () => ({ kind: "plugin" as const, serverId, pluginId, screenId }),
     [serverId, pluginId, screenId],
   );
+  // woowtech smart (CF-1): the iOS app has no plugin pages.
+  if (!pluginClientCodeAllowed) return <IosPluginPageRedirect serverId={serverId} />;
   return (
     <HostRouteBootstrapBoundary>
       <SettingsScreen view={view} />

@@ -2294,7 +2294,7 @@ function SectionContent(props: SectionProps & { translation?: InlineTranslationS
     message: words.message,
     properties: words.properties,
     plan:
-      props.language === "zh-TW" ? "計劃步驟" : props.language === "zh" ? "计划步骤" : "Plan steps",
+      props.language === "zh-TW" ? "計畫步驟" : props.language === "zh" ? "计划步骤" : "Plan steps",
     subtasks: words.subtasks,
     usage: words.usage,
     activity: words.activity,

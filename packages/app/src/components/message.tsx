@@ -93,6 +93,7 @@ import Animated, {
 import Svg, { Defs, Rect, Stop, LinearGradient as SvgLinearGradient } from "react-native-svg";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { capAssistantMessageForRender, getUtf8ByteLength } from "./assistant-message-render-limit";
+import { AiContentReportAction } from "@/components/ai-content-report/ai-content-report-sheet";
 import { getTurnDurationLabel } from "./assistant-turn-footer-label";
 import { getCompactionMarkerLabel } from "./message-compaction-label";
 import { PlanCard } from "./plan-card";
@@ -688,10 +689,16 @@ export const AssistantTurnFooter = memo(function AssistantTurnFooter({
       {getContent || canFork || hasMetrics ? (
         <View style={assistantTurnFooterStylesheet.actions}>
           {getContent ? (
-            <TurnCopyButton
-              getContent={getContent}
-              containerStyle={assistantTurnFooterStylesheet.copyButton}
-            />
+            <>
+              <TurnCopyButton
+                getContent={getContent}
+                containerStyle={assistantTurnFooterStylesheet.copyButton}
+              />
+              {/* woowtech smart: one report entry per completed turn, after Copy (Play
+                  AI-Generated Content policy, App Review Guideline 1.2); privacy policy section 5
+                  describes what it sends. */}
+              <AiContentReportAction getContent={getContent} />
+            </>
           ) : null}
           {canFork ? <AssistantForkMenu onFork={handleFork} /> : null}
           {hasMetrics ? <TurnMetricsButton metrics={metrics} /> : null}

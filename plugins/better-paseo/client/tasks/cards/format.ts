@@ -483,7 +483,7 @@ function formatProviderError(
       error,
     )
   )
-    return language === "zh-TW" ? "訪問權限不足" : zh ? "访问权限不足" : "Access denied";
+    return language === "zh-TW" ? "存取權限不足" : zh ? "访问权限不足" : "Access denied";
   if (/model_not_found|resource_not_found|model (?:is )?(?:not found|unavailable)/i.test(error))
     return language === "zh-TW"
       ? "請求的模型或資源不可用"

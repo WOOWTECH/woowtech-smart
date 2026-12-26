@@ -2,6 +2,8 @@ import { Redirect, useLocalSearchParams } from "expo-router";
 import { useMemo } from "react";
 import { HostRouteBootstrapBoundary } from "@/components/host-route-bootstrap-boundary";
 import SettingsScreen from "@/screens/settings-screen";
+import { pluginClientCodeAllowed } from "@/plugins/woowtech-ios-plugin-policy";
+import { IosPluginPageRedirect } from "@/plugins/woowtech-ios-plugin-redirect";
 import {
   buildClientHostSettingsRoute,
   buildSettingsHostSectionRoute,
@@ -19,6 +21,11 @@ export default function SettingsHostSectionRoute() {
 
   if (rawSection === "connections" && serverId) {
     return <Redirect href={buildClientHostSettingsRoute(serverId)} />;
+  }
+
+  // woowtech smart (CF-1): the iOS app has no plugin gallery.
+  if (section === "plugins" && !pluginClientCodeAllowed) {
+    return <IosPluginPageRedirect serverId={serverId} />;
   }
 
   if (normalized && !isHostSectionSlug(rawSection) && serverId) {
