@@ -53,6 +53,11 @@ const FLOW_CHECKS = {
     "touch-sized sidebar plus",
   ],
 };
+const IOS_SETTINGS_CHECKS = {
+  "devices and plugin gallery": "devices; no plugin section on iOS",
+  "built-in Tasks settings": "plugin settings link opens the daemon page on iOS",
+  "native Tasks lane selection": "plugin surface link opens the daemon page on iOS",
+};
 const evidence = process.env.EVIDENCE;
 const appId = process.env.APP_ID;
 if (!evidence || !appId) throw new Error("EVIDENCE and APP_ID are required");
@@ -152,7 +157,13 @@ try {
 } finally {
   try {
     let checks = [];
-    if (passed) checks = retryCase ? Object.keys(measured.phases) : FLOW_CHECKS[flow];
+    if (passed) {
+      checks = retryCase ? Object.keys(measured.phases) : FLOW_CHECKS[flow];
+      // woowtech smart (CF-1): on iOS the settings flow proves plugins are absent instead.
+      if (!retryCase && platform === "ios" && flow === "settings-native.yaml") {
+        checks = checks.map((check) => IOS_SETTINGS_CHECKS[check] ?? check);
+      }
+    }
     await writeFile(
       path.join(evidence, "result.json"),
       JSON.stringify(

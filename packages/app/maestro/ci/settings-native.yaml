@@ -144,47 +144,88 @@ appId: ${APP_ID}
 - takeScreenshot: connected-host-devices
 - tapOn:
     id: header-back-button
-- scrollUntilVisible:
-    element:
-      id: settings-host-section-plugins
-    direction: DOWN
-    timeout: 15000
-- tapOn:
-    id: settings-host-section-plugins
-- extendedWaitUntil:
-    visible:
-      id: plugin-tabs
-    timeout: 30000
-- assertNotVisible:
-    id: plugin-list-loading
-- takeScreenshot: connected-host-plugins
-# Built-ins do not appear in the installed-plugin catalog. Exercise their real
-# settings route and native surface through the app's registered URL scheme.
-- openLink: ${PLUGIN_SETTINGS_URL}
-- tapOn:
-    text: Open
-    optional: true
-- extendedWaitUntil:
-    visible: "Tasks board"
-    timeout: 30000
-- tapOn: "Tasks board"
-- extendedWaitUntil:
-    visible:
-      id: tasks-settings-panel
-    timeout: 30000
-- assertVisible: "Enable the Tasks board"
-- assertNotVisible:
-    id: plugin-update
-- assertNotVisible: "Change shortcut"
-- takeScreenshot: built-in-tasks-settings
-- openLink: ${TASKS_URL}
-- extendedWaitUntil:
-    visible:
-      id: phone-stat-done
-    timeout: 30000
-- tapOn:
-    id: phone-stat-done
-- assertVisible:
-    id: phone-stat-done
-    selected: true
-- takeScreenshot: native-tasks-done-lane
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: settings-host-section-plugins
+          direction: DOWN
+          timeout: 15000
+      - tapOn:
+          id: settings-host-section-plugins
+      - extendedWaitUntil:
+          visible:
+            id: plugin-tabs
+          timeout: 30000
+      - assertNotVisible:
+          id: plugin-list-loading
+      - takeScreenshot: connected-host-plugins
+      # Built-ins do not appear in the installed-plugin catalog. Exercise their real
+      # settings route and native surface through the app's registered URL scheme.
+      - openLink: ${PLUGIN_SETTINGS_URL}
+      - tapOn:
+          text: Open
+          optional: true
+      - extendedWaitUntil:
+          visible: "Tasks board"
+          timeout: 30000
+      - tapOn: "Tasks board"
+      - extendedWaitUntil:
+          visible:
+            id: tasks-settings-panel
+          timeout: 30000
+      - assertVisible: "Enable the Tasks board"
+      - assertNotVisible:
+          id: plugin-update
+      - assertNotVisible: "Change shortcut"
+      - takeScreenshot: built-in-tasks-settings
+      - openLink: ${TASKS_URL}
+      - extendedWaitUntil:
+          visible:
+            id: phone-stat-done
+          timeout: 30000
+      - tapOn:
+          id: phone-stat-done
+      - assertVisible:
+          id: phone-stat-done
+          selected: true
+      - takeScreenshot: native-tasks-done-lane
+# woowtech smart (CF-1): the iOS app has no plugin gallery or plugin pages, and plugin links land
+# on the host's daemon page instead (woowtech/ios-plugin-client-code.test.mjs).
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: settings-host-section-daemon
+          direction: DOWN
+          timeout: 15000
+      - assertNotVisible:
+          id: settings-host-section-plugins
+      - takeScreenshot: ios-host-settings-without-plugins
+      - openLink: ${PLUGIN_SETTINGS_URL}
+      - tapOn:
+          text: Open
+          optional: true
+      - scrollUntilVisible:
+          element:
+            id: host-page-restart-card
+          direction: DOWN
+          timeout: 30000
+      - assertNotVisible: "Tasks board"
+      - takeScreenshot: ios-plugin-settings-link-redirects
+      - openLink: ${TASKS_URL}
+      - tapOn:
+          text: Open
+          optional: true
+      - scrollUntilVisible:
+          element:
+            id: host-page-restart-card
+          direction: DOWN
+          timeout: 30000
+      - assertNotVisible:
+          id: phone-stat-done
+      - takeScreenshot: ios-tasks-link-redirects
