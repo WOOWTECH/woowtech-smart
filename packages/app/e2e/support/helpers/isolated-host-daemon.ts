@@ -161,9 +161,8 @@ export async function startIsolatedHostDaemon(
   // Loaded only here: it imports the built protocol package, which the native runner's pre-build
   // check (maestro/ci/run-native.mjs --check) loads this file without.
   if (options.publishedVersion) {
-    const { PUBLISHED_DAEMONS_PAIR, PUBLISHED_DAEMONS_SKIP_REASON } = await import(
-      "./published-daemon"
-    );
+    const { PUBLISHED_DAEMONS_PAIR, PUBLISHED_DAEMONS_SKIP_REASON } =
+      await import("./published-daemon");
     if (!PUBLISHED_DAEMONS_PAIR) throw new Error(PUBLISHED_DAEMONS_SKIP_REASON);
   }
   let port = await getAvailableHostDaemonPort();

@@ -426,7 +426,7 @@ async function expectTimingInsideFooter(page: Page): Promise<void> {
 // Widen each case by that control and its gap so the label keeps the room upstream tests.
 async function reportEntryWidth(page: Page): Promise<number> {
   const footer = page.getByTestId("turn-footer").last();
-  const report = footer.getByTestId("assistant-report-trigger");
+  const report = footer.getByRole("button", { name: /^(Report|回報)$/ });
   if ((await report.count()) === 0) return 0;
   const reportBox = await report.boundingBox();
   const copyBox = await footer.getByRole("button", { name: /Copy turn/ }).boundingBox();
