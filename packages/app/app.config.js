@@ -294,6 +294,11 @@ export default {
           android: {
             minSdkVersion: 29,
             kotlinVersion: "2.1.20",
+            // woowtech smart: R8 for release builds. Google Play's DEX code optimization threshold
+            // (25% optimization/shrinking/obfuscation coverage, enforced from February 2027; 0.8.1 and
+            // 0.10.1 measured 1%) and the AAB then carries the mapping file Play asks for. Resource
+            // shrinking stays off until a release build has been regression-tested with it.
+            enableMinifyInReleaseBuilds: true,
             // Allow HTTP connections for local network hosts in release builds
             usesCleartextTraffic: true,
           },
