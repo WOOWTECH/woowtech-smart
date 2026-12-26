@@ -7,6 +7,7 @@ import { useHostRuntimeIsConnected } from "@/runtime/host-runtime";
 import { pluginListQueryKey } from "./plugin-list";
 import { pluginRegistry } from "./registry";
 import { syncPluginCatalog } from "./catalog-sync-model";
+import { pluginClientCodeAllowed } from "./woowtech-ios-plugin-policy";
 
 export function PluginCatalogSync({
   serverId,
@@ -17,7 +18,10 @@ export function PluginCatalogSync({
 }) {
   const audio = useVoiceAudioEngineOptional();
   const connected = useHostRuntimeIsConnected(serverId);
-  const supported = useHostFeatureAvailability(serverId, "plugins");
+  const hostSupportsPlugins = useHostFeatureAvailability(serverId, "plugins");
+  // woowtech smart (CF-1): the iOS app neither fetches the catalog (it carries the client bundles)
+  // nor installs plugins, so plugin notification taps fall back at once.
+  const supported = pluginClientCodeAllowed ? hostSupportsPlugins : false;
   const queryClient = useQueryClient();
 
   useEffect(

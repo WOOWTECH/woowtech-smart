@@ -43,6 +43,7 @@ import type {
 import type { ComponentType } from "react";
 import { parsePluginIcon, parseSerializablePluginIcon } from "./icons";
 import { parsePluginThemeContribution } from "./themes";
+import { pluginClientCodeAllowed } from "./woowtech-ios-plugin-policy";
 
 const CONTRIBUTION_ID = /^[a-z][a-z0-9-]*$/;
 const PANEL_LOCATIONS = ["workspace", "explorer"] as const;
@@ -152,6 +153,10 @@ export function runPluginClientBundle(
   runtime: PluginClientRuntime,
   onChange: () => void = () => undefined,
 ): EvaluatedPlugin {
+  // woowtech smart (CF-1): the iOS app never evaluates a host-supplied bundle.
+  if (!pluginClientCodeAllowed) {
+    throw new Error(`Plugin ${id} client code does not run in the iOS app`);
+  }
   const collector: Omit<EvaluatedPlugin, "id" | "cleanup"> = {
     surfaces: [],
     settingsScreens: [],

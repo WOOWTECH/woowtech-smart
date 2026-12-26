@@ -114,6 +114,7 @@ import {
   PluginPage,
   type PluginPageSubject,
 } from "@/plugins/gallery";
+import { pluginClientCodeAllowed } from "@/plugins/woowtech-ios-plugin-policy";
 import { HostVoicePage } from "@/screens/settings/voice/voice-page";
 import ProjectsScreen from "@/screens/projects-screen";
 import ProjectSettingsScreen from "@/screens/project-settings-screen";
@@ -214,7 +215,7 @@ interface HostSectionItem {
 }
 
 // woowtech smart: account usage is enabled by default (owner, 2026-11-26).
-const HOST_SECTION_ITEMS: HostSectionItem[] = [
+const ALL_HOST_SECTION_ITEMS: HostSectionItem[] = [
   { id: "providers", labelKey: "settings.hostSections.providers", icon: Boxes },
   { id: "agent-profiles", labelKey: "settings.hostSections.agentProfiles", icon: Layers },
   { id: "tools", labelKey: "settings.hostSections.tools", icon: Sparkles },
@@ -227,6 +228,11 @@ const HOST_SECTION_ITEMS: HostSectionItem[] = [
   { id: "devices", labelKey: "devices.title", icon: Smartphone },
   { id: "daemon", labelKey: "settings.hostSections.daemon", icon: Server },
 ];
+
+// woowtech smart (CF-1): the iOS app has no plugin gallery or plugin pages.
+const HOST_SECTION_ITEMS = ALL_HOST_SECTION_ITEMS.filter(
+  (item) => pluginClientCodeAllowed || item.id !== "plugins",
+);
 
 function renderHostSettingsContent(view: Extract<SettingsView, { kind: "host" }>): ReactNode {
   switch (view.section) {

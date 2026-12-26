@@ -10,6 +10,7 @@ import { cloneAndFreeze } from "./freeze";
 import type { PluginCatalogStatus } from "./registry";
 import { buildPluginSurfaceRoute, parsePluginScreenParams } from "./routes";
 import type { InstalledPlugin } from "./types";
+import { pluginClientCodeAllowed } from "./woowtech-ios-plugin-policy";
 
 export const PLUGIN_NOTIFICATION_CATALOG_TIMEOUT_MS = 8_000;
 
@@ -103,7 +104,8 @@ function applyDeclarativeFallback(
     deps.openWorkspace({ serverId: target.serverId, workspaceId: open.workspaceId });
     return;
   }
-  if (open?.type === "screen") {
+  // woowtech smart (CF-1): the iOS app has no plugin screens; open the host instead.
+  if (open?.type === "screen" && pluginClientCodeAllowed) {
     try {
       const params = parsePluginScreenParams(open.params);
       deps.openRoute(
