@@ -23,6 +23,9 @@ if (typeof startIsolatedHostDaemon !== "function") throw new Error("Host fixture
 const seedMockAgent = process.env.SEED_MOCK_AGENT === "1";
 const mockAgentHelpers = seedMockAgent ? require("../../e2e/support/helpers/mock-agent.ts") : null;
 const hostRoutes = seedMockAgent ? require("../../src/utils/host-routes.ts") : null;
+// Store screenshots (test branch): scripted demo projects and agents in the device language.
+const seedStoreDemo = process.env.SEED_STORE_DEMO === "1";
+const storeDemoHelpers = seedStoreDemo ? require("./store-demo-seed.ts") : null;
 // One word and digits: Maestro inputText and text matching both treat it literally.
 const CHAT_PROMPT = "woowchat4321";
 if (process.argv.includes("--check")) {
@@ -47,6 +50,7 @@ const FLOW_CHECKS = {
     "mock reply rendered",
     "conversation survives restart",
   ],
+  "store-screenshots.yaml": ["direct host connection", "store screenshots captured"],
   "ipad-touch-layout.yaml": [
     "direct host connection",
     "two home tiles share a row",
@@ -92,9 +96,23 @@ let passed = false;
 let measured = null;
 let reverseCreated = false;
 let mockAgent = null;
+let storeDemo = null;
 try {
   if (process.env.SEED_PROJECT === "1") await seedProject(host.port);
   if (seedMockAgent) mockAgent = await seedChatAgent(host.port);
+  if (seedStoreDemo) {
+    storeDemo = await storeDemoHelpers.seedStoreDemo({
+      port: host.port,
+      serverId: host.serverId,
+      scheme: appliedBrand().scheme,
+      brand: process.env.WOOWTECH_BRAND ?? "woowtech",
+      language: process.env.STORE_LANG === "zh" ? "zh" : "en",
+    });
+    await writeFile(
+      path.join(evidence, "store-demo-env.json"),
+      JSON.stringify(storeDemo.env, null, 2),
+    );
+  }
   if (platform === "android") {
     await execute("adb", [...adbDeviceArgs(), "reverse", `tcp:${testPort}`, `tcp:${testPort}`], {
       timeout: 15_000,
@@ -125,6 +143,9 @@ try {
             `CHAT_PROMPT=${CHAT_PROMPT}`,
           ]
         : []),
+      ...(storeDemo
+        ? Object.entries(storeDemo.env).flatMap(([key, value]) => ["-e", `${key}=${value}`])
+        : []),
       "--format",
       "junit",
       "--output",
@@ -141,7 +162,7 @@ try {
         ...process.env,
         JAVA_TOOL_OPTIONS: `${process.env.JAVA_TOOL_OPTIONS ?? ""} -Xmx1024m`.trim(),
       },
-      timeout: 15 * 60_000,
+      timeout: (seedStoreDemo ? 30 : 15) * 60_000,
       maxBuffer: 16 * 1024 * 1024,
     });
     await writeFile(path.join(evidence, "maestro.log"), stdout + stderr);
@@ -195,6 +216,7 @@ try {
     ).catch(() => undefined);
     try {
       if (mockAgent) await mockAgent.cleanup().catch(() => undefined);
+      if (storeDemo) await storeDemo.cleanup().catch(() => undefined);
       if (gate) await gate.close();
     } finally {
       await host.close();

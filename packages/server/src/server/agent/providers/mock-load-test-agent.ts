@@ -32,6 +32,7 @@ import type {
   ToolCallTimelineItem,
 } from "../agent-sdk-types.js";
 import { importSessionFromPersistence } from "../provider-session-import.js";
+import { matchStoreDemoScript, type StoreDemoScript } from "./mock-store-demo-scenes.js";
 import { getAgentProviderDefinition } from "@getpaseo/protocol/provider-manifest";
 
 export const MOCK_LOAD_TEST_PROVIDER_ID = "mock";
@@ -162,6 +163,18 @@ const MODELS: AgentModelDefinition[] = [
     metadata: {
       durationMs: 10_000,
       intervalMs: 5,
+    },
+  },
+  {
+    provider: MOCK_LOAD_TEST_PROVIDER_ID,
+    // Store screenshots (test branch): the composer shows the model id.
+    id: "sonnet",
+    label: "Sonnet",
+    description: "Scripted store screenshot scenes.",
+    isSelectable: false,
+    metadata: {
+      durationMs: 2_000,
+      intervalMs: 20,
     },
   },
   {
@@ -924,8 +937,11 @@ export class MockLoadTestAgentSession implements AgentSession {
     const structuredBranchName = parseStructuredBranchNamePrompt(prompt);
     const settledAssistantImageMarkdown = parseSettledAssistantImageMarkdown(prompt);
     const steeringReplayShape = parseSteeringReplayShape(prompt);
+    const storeDemo = matchStoreDemoScript(promptToText(prompt), turnId);
     const scheduleTurn = () => {
-      if (shouldEmitTurnFailure(prompt)) {
+      if (storeDemo) {
+        this.scheduleStoreDemoTurn(turn, storeDemo);
+      } else if (shouldEmitTurnFailure(prompt)) {
         this.scheduleFailedTurn(turn);
       } else if (steeringReplayShape) {
         this.scheduleSteeringReplayTurn(turn, steeringReplayShape);
@@ -1289,6 +1305,36 @@ export class MockLoadTestAgentSession implements AgentSession {
   private scheduleStressTurn(turn: ActiveTurn, stress: AgentStreamStressRequest): void {
     turn.timer = setTimeout(() => {
       this.emitStressTurn(turn, stress);
+    }, 0);
+    turn.timer.unref?.();
+  }
+
+  private scheduleStoreDemoTurn(turn: ActiveTurn, script: StoreDemoScript): void {
+    turn.timer = setTimeout(() => {
+      if (this.activeTurn !== turn) return;
+      this.clearTurnTimer(turn);
+      this.emitTurnStarted(turn);
+      for (const item of script.items) {
+        if (item.type === "assistant_message") turn.emittedTokens += item.text.length;
+        this.emitTimeline(turn.turnId, item);
+      }
+      if (script.permission) {
+        const request: AgentPermissionRequest = {
+          ...script.permission,
+          id: `mock-store-${turn.turnId}`,
+          provider: this.provider,
+        };
+        this.pendingPermissions.set(request.id, request);
+        this.emit({
+          type: "permission_requested",
+          provider: this.provider,
+          request,
+          turnId: turn.turnId,
+        });
+        return;
+      }
+      turn.cycle = 40;
+      this.finishTurnWithText(turn, script.finalText ?? "");
     }, 0);
     turn.timer.unref?.();
   }

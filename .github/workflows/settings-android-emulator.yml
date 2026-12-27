@@ -30,10 +30,10 @@ on:
         default: none
         options: [none, recovered, exhausted]
       flow:
-        description: settings runs the settings flow; chat sends a message to a seeded mock agent (iPhone and Android)
+        description: settings runs the settings flow; chat sends a message to a seeded mock agent (iPhone and Android); store-screenshots captures the store screenshot set in zh-TW and en
         type: choice
         default: settings
-        options: [settings, chat]
+        options: [settings, chat, store-screenshots]
   workflow_call:
     inputs:
       platform:
@@ -115,7 +115,9 @@ jobs:
           java-version: "21"
       - run: npm ci
       - name: Set evidence directory
-        run: echo "EVIDENCE=$RUNNER_TEMP/native-evidence" >> "$GITHUB_ENV"
+        run: |
+          echo "EVIDENCE=$RUNNER_TEMP/native-evidence" >> "$GITHUB_ENV"
+          echo "STORE_SHOTS=$RUNNER_TEMP/store-shots" >> "$GITHUB_ENV"
       - name: Expose Android command-line tools
         if: matrix.platform == 'android'
         run: |
@@ -232,7 +234,11 @@ jobs:
           timeout 15 adb logcat -c
           if [[ -n "${MAESTRO_RETRY_CASE:-}" ]]; then export RETRY_TEST_DEVICE_OWNED=1; fi
           if [[ "$NATIVE_FLOW" == chat ]]; then export MAESTRO_FLOW=chat-native.yaml SEED_MOCK_AGENT=1; fi
-          node --import tsx packages/app/maestro/ci/run-native.mjs android
+          if [[ "$NATIVE_FLOW" == store-screenshots ]]; then
+            bash packages/app/maestro/ci/store-shots.sh android
+          else
+            node --import tsx packages/app/maestro/ci/run-native.mjs android
+          fi
       - name: Generate iOS simulator project
         if: matrix.platform == 'ios' && inputs.ios_app_run_id == ''
         working-directory: packages/app
@@ -247,7 +253,12 @@ jobs:
           export IOS_DEVICE="${{ inputs.ios_device || 'iphone' }}"
           # An iPad mini leaves a docked pane narrower than two full home tiles, the case the fit covers.
           export DEVICE_ID=$(node -e 'const fs=require("fs"); const all=Object.values(JSON.parse(fs.readFileSync(process.env.EVIDENCE+"/simulators.json")).devices).flat().filter(d=>d.isAvailable); const ipad=process.env.IOS_DEVICE==="ipad"; const d=ipad ? (all.find(d=>d.name.startsWith("iPad mini"))??all.find(d=>d.name.startsWith("iPad"))) : all.find(d=>d.name.startsWith("iPhone")); if(!d)throw Error("No available "+(ipad?"iPad":"iPhone")+" simulator"); console.log(d.udid)')
-          if [[ "$IOS_DEVICE" == ipad ]]; then export MAESTRO_FLOW=ipad-touch-layout.yaml SEED_PROJECT=1;
+          # Store screenshots use the App Store sizes: iPhone 17 Pro (1206x2622), iPad Pro 13-inch (2064x2752).
+          if [[ "$NATIVE_FLOW" == store-screenshots ]]; then
+            export DEVICE_ID=$(node -e 'const fs=require("fs"); const all=Object.values(JSON.parse(fs.readFileSync(process.env.EVIDENCE+"/simulators.json")).devices).flat().filter(d=>d.isAvailable); const name=process.env.IOS_DEVICE==="ipad"?"iPad Pro 13-inch":"iPhone 17 Pro"; const d=all.filter(d=>d.name===name||(name.startsWith("iPad")&&d.name.startsWith(name))).pop(); if(!d)throw Error("No "+name+" simulator"); console.log(d.udid)')
+          fi
+          if [[ "$NATIVE_FLOW" == store-screenshots ]]; then :;
+          elif [[ "$IOS_DEVICE" == ipad ]]; then export MAESTRO_FLOW=ipad-touch-layout.yaml SEED_PROJECT=1;
           elif [[ "$NATIVE_FLOW" == chat ]]; then export MAESTRO_FLOW=chat-native.yaml SEED_MOCK_AGENT=1; fi
           xcrun simctl boot "$DEVICE_ID"
           xcrun simctl bootstatus "$DEVICE_ID" -b
@@ -268,13 +279,26 @@ jobs:
           test -n "$APP_PATH"
           xcrun simctl install "$DEVICE_ID" "$APP_PATH"
           if [[ -n "${MAESTRO_RETRY_CASE:-}" ]]; then export RETRY_TEST_DEVICE_OWNED=1; fi
-          node --import tsx packages/app/maestro/ci/run-native.mjs ios
+          if [[ "$NATIVE_FLOW" == store-screenshots ]]; then
+            export APP_PATH
+            bash packages/app/maestro/ci/store-shots.sh ios
+          else
+            node --import tsx packages/app/maestro/ci/run-native.mjs ios
+          fi
       - name: Upload native evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: native-${{ matrix.platform }}-${{ matrix.brand }}-${{ github.sha }}
           path: ${{ runner.temp }}/native-evidence
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload store screenshots
+        if: always() && (inputs.flow || 'settings') == 'store-screenshots'
+        uses: actions/upload-artifact@v4
+        with:
+          name: store-shots-${{ matrix.platform }}-${{ matrix.platform == 'ios' && (inputs.ios_device || 'iphone') || 'phone' }}-${{ matrix.brand }}-${{ github.sha }}
+          path: ${{ runner.temp }}/store-shots
           if-no-files-found: warn
           retention-days: 14
       - name: Upload emulator APK
