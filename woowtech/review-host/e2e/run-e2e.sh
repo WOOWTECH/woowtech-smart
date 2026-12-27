@@ -100,10 +100,21 @@ maestro_step() { # maestro_step <flow basename> [-e K=V ...]
   local flow=$1; shift
   local dir="$EVIDENCE/steps/${flow%.yaml}"
   mkdir -p "$dir"; cp "$E2E/flows/$flow" "$dir/"
-  local rc=0
-  ( cd "$dir" && JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Xmx1024m" timeout 900 maestro --device "$DEVICE_ID" test \
-      -e "APP_ID=$APP_ID" "$@" --format junit --output "$dir/results.xml" \
-      --debug-output "$dir/debug" --test-output-dir "$dir/debug" "$dir/$flow" ) > "$dir/maestro.log" 2>&1 || rc=$?
+  local rc=0 attempt
+  # One more try when the emulator's adb transport dropped (seen on hosted runners: adbd "connection
+  # terminated" under memory pressure right after boot); a real UI failure fails both times.
+  for attempt in 1 2; do
+    rc=0
+    timeout 60 adb wait-for-device >/dev/null 2>&1
+    ( cd "$dir" && JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Xmx1024m" timeout 900 maestro --device "$DEVICE_ID" test \
+        -e "APP_ID=$APP_ID" "$@" --format junit --output "$dir/results.xml" \
+        --debug-output "$dir/debug" --test-output-dir "$dir/debug" "$dir/$flow" ) > "$dir/maestro-$attempt.log" 2>&1 || rc=$?
+    cp "$dir/maestro-$attempt.log" "$dir/maestro.log"
+    [ "$rc" = 0 ] && break
+    grep -rqE 'device offline|DeviceServerDied|device .* not found' "$dir/maestro-$attempt.log" "$dir/debug" 2>/dev/null || break
+    echo "  [${flow%.yaml}] adb transport dropped, retrying once" >&2
+    sleep 15
+  done
   if [ "$flow" = 02-pair.yaml ]; then
     find "$dir" -type f \( -name '*.png' -o -name '*hierarchy*' \) -delete
   else
@@ -214,7 +225,7 @@ if ok_so_far; then
           --package 'system-images;android-35;google_apis;x86_64' --device pixel_6 > "$EVIDENCE/avdmanager.log" 2>&1; then
     adb start-server >/dev/null 2>&1
     "$ANDROID_HOME/emulator/emulator" -avd review-e2e -port 5554 -no-window -no-snapshot -no-audio -no-boot-anim \
-      -memory 3072 -cores 2 -gpu swiftshader_indirect > "$EVIDENCE/emulator.log" 2>&1 &
+      -memory 4096 -cores 3 -gpu swiftshader_indirect > "$EVIDENCE/emulator.log" 2>&1 &
     EMULATOR_PID=$!
     booted=0
     if timeout 180 adb wait-for-device; then
@@ -227,6 +238,8 @@ if ok_so_far; then
     fi
     if [ "$booted" = 1 ]; then
       for k in window_animation_scale transition_animation_scale animator_duration_scale; do timeout 15 adb shell settings put global $k 0; done
+      # Let the first-boot work (package scans, Play services) settle before Maestro's driver starts.
+      sleep 30
       step emulator-boot pass "android-35 google_apis x86_64, KVM"
     else
       step emulator-boot fail; tail -20 "$EVIDENCE/emulator.log"
@@ -236,8 +249,10 @@ if ok_so_far; then
   fi
 fi
 if ok_so_far; then
+  timeout 15 adb shell pm list packages > "$EVIDENCE/packages-before.txt" 2>&1
   if timeout 180 adb install "$APK" > "$EVIDENCE/adb-install.txt" 2>&1 \
-     && timeout 15 adb shell pm list packages | tr -d '\r' | grep -qx "package:$APP_ID"; then
+     && timeout 15 adb shell pm list packages > "$EVIDENCE/packages.txt" 2>&1 \
+     && tr -d '\r' < "$EVIDENCE/packages.txt" | grep -x "package:$APP_ID" >/dev/null; then
     step apk-installed pass "$APP_ID"
   else
     step apk-installed fail; cat "$EVIDENCE/adb-install.txt"
