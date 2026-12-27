@@ -1,6 +1,7 @@
 import type { ConnectionState, DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import {
   DEFAULT_NOTIFICATION_PREFERENCES,
+  shouldDeliverNotification,
   type NotificationPreferences,
 } from "@getpaseo/protocol/notification-preferences";
 import { describe, expect, it } from "vitest";
@@ -9,6 +10,7 @@ import { createIosFcmTokenSource, type RnFirebaseMessaging } from "./fcm-token.i
 import type { WoowtechNotificationChannel } from "./woowtech-notification-channels";
 import {
   createWoowtechPushSubscriptions,
+  withoutPluginNotifications,
   type PushDaemonClient,
   type WoowtechPushDependencies,
 } from "./woowtech-subscriptions";
@@ -566,6 +568,56 @@ describe("woowtech push subscription", () => {
 
     expect(client.registeredPreferences).toEqual([DEFAULT_NOTIFICATION_PREFERENCES, FINISHED_OFF]);
     expect(client.revoked).toEqual([]);
+  });
+
+  // woowtech smart (CF-1): iOS has no plugin section, so its registration turns plugin pushes off.
+  it("registers plugin notifications off where the app hides the plugin section, keeping the rest", async () => {
+    const phone = createPhone();
+    const client = new FakeDaemonClient(FILTERING_DAEMON);
+    const { startSubscription } = createWoowtechPushSubscriptions({
+      ...phone.dependencies,
+      notificationPreferences: withoutPluginNotifications(
+        phone.dependencies.notificationPreferences,
+      ),
+    });
+
+    startSubscription({ client, serverId: SERVER_ID });
+    client.connect();
+    await settle();
+    phone.changeSettings(FINISHED_OFF);
+    await settle();
+    // The plugins part an older settings screen saved (on, one plugin muted) is sent off too.
+    phone.changeSettings({ ...FINISHED_OFF, plugins: { enabled: true, muted: ["ci-plugin"] } });
+    await settle();
+
+    const pluginsOff = (preferences: NotificationPreferences): NotificationPreferences => ({
+      ...preferences,
+      plugins: { ...preferences.plugins, enabled: false },
+    });
+    expect(client.registeredPreferences).toEqual([
+      pluginsOff(DEFAULT_NOTIFICATION_PREFERENCES),
+      pluginsOff(FINISHED_OFF),
+      { ...FINISHED_OFF, plugins: { enabled: false, muted: ["ci-plugin"] } },
+    ]);
+    // What the daemon decides with them (packages/server/src/server/push/index.ts): no plugin
+    // push for this phone, every agent and terminal push the user kept on still goes.
+    for (const preferences of client.registeredPreferences) {
+      expect(
+        shouldDeliverNotification(preferences!, { kind: "plugin", pluginId: "ci-plugin" }),
+      ).toBe(false);
+      expect(shouldDeliverNotification(preferences!, { kind: "agent", reason: "permission" })).toBe(
+        true,
+      );
+      expect(
+        shouldDeliverNotification(preferences!, { kind: "terminal", reason: "finished" }),
+      ).toBe(true);
+    }
+    // The master switch still decides everything.
+    const paused = await withoutPluginNotifications({
+      resolve: async () => ({ ...DEFAULT_NOTIFICATION_PREFERENCES, enabled: false }),
+      subscribe: () => () => undefined,
+    }).resolve();
+    expect(paused.enabled).toBe(false);
   });
 
   it("registers each new value of the notification settings once, however often the settings cache reports it", async () => {

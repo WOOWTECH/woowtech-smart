@@ -20,6 +20,11 @@ function woowtechText(language: string, key: string): unknown {
   );
 }
 
+// Every language in i18n/resources.
+const APP_LANGUAGES = ["ar", "en", "es", "fr", "ja", "ko", "pt-BR", "ru", "zh-CN", "zh-TW"];
+// "Plugin" in each of them, as upstream's own notification hint words it.
+const PLUGIN_WORDS = /plugin|外掛|插件|プラグイン|플러그인|плагин|إضاف/i;
+
 describe("notifications settings model", () => {
   it("unions installed plugin IDs and muted plugin IDs in sorted unique order", () => {
     const installed = [{ id: "zeta-plugin" }, { id: "alpha-plugin" }, { id: "zeta-plugin" }];
@@ -77,11 +82,25 @@ describe("notifications settings model", () => {
     for (const enabled of [true, false]) {
       const key = notificationsMasterHintKey(enabled, false);
       expect(key.startsWith("woowtech.notificationSettings.")).toBe(true);
-      for (const language of ["en", "zh-TW"]) {
+      for (const language of APP_LANGUAGES) {
         const text = woowtechText(language, key);
         expect(typeof text).toBe("string");
-        expect(text).not.toMatch(/plugin|外掛/i);
+        expect(text, language).not.toMatch(PLUGIN_WORDS);
+        if (language !== "en") {
+          // Its own words, not English's: the hint used to fall back to English outside zh-TW.
+          expect(text, language).not.toBe(woowtechText("en", key));
+        }
       }
+    }
+  });
+
+  it("names the Tasks board in every language the app ships", () => {
+    const key = builtinNotificationPluginNameKey("better-paseo")!;
+    for (const language of APP_LANGUAGES.filter((code) => code !== "en")) {
+      const name = woowtechText(language, key);
+      expect(typeof name).toBe("string");
+      expect(name, language).not.toBe("Tasks board");
+      expect(name, language).not.toMatch(/paseo/i);
     }
   });
 

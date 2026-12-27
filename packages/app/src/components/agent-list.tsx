@@ -5,6 +5,7 @@ import {
   Pressable,
   RefreshControl,
   FlatList,
+  type LayoutChangeEvent,
   type ListRenderItem,
   type PressableStateCallbackType,
 } from "react-native";
@@ -50,6 +51,13 @@ const DATE_SECTION_ORDER = [
 ] as const satisfies readonly DateSectionKey[];
 
 const HISTORY_MATCH_OPTIONS = { typoTolerant: true } as const;
+
+// woowtech smart: below these widths a wide-layout list (an iPad in portrait with the sidebar
+// docked) cannot fit the project, branch and time columns (132 + 132 + 72 points plus gaps, and the
+// host column's 120 + 28 when shown) beside about 300 points of workspace, title and badges. There
+// the rows use the phone's two-line layout instead of squeezing the columns into slivers.
+const COMPACT_ROWS_BELOW_WIDTH = 700;
+const COMPACT_ROWS_WITH_HOST_BELOW_WIDTH = 850;
 
 type FlatListItem =
   | { type: "header"; key: string; section: DateSectionKey }
@@ -111,6 +119,8 @@ function SessionBadge({
   return <StatusBadge label={label} variant={variant} />;
 }
 
+// woowtech smart: the badges sit in a box that never shrinks, after the title, so a narrow row
+// (an iPad's docked History pane) truncates the title instead of drawing "1 pending" over it.
 function SessionRowBadges({
   agent,
   pendingPermissionCount,
@@ -121,8 +131,11 @@ function SessionRowBadges({
   showDesktopAttention: boolean;
 }) {
   const { t } = useTranslation();
+  if (!agent.archivedAt && pendingPermissionCount <= 0 && !showDesktopAttention) {
+    return null;
+  }
   return (
-    <>
+    <View style={styles.rowBadges} testID={`agent-row-badges-${agent.serverId}-${agent.id}`}>
       {agent.archivedAt ? <ArchivedBadge /> : null}
       {pendingPermissionCount > 0 ? (
         <SessionBadge
@@ -133,7 +146,7 @@ function SessionRowBadges({
       {showDesktopAttention ? (
         <SessionBadge label={t("agentList.badges.attention")} tone="danger" />
       ) : null}
-    </>
+    </View>
   );
 }
 
@@ -346,6 +359,14 @@ export function AgentList({
   const [actionAgent, setActionAgent] = useState<AggregatedAgent | null>(null);
   const isMobile = useIsCompactFormFactor();
   const { archiveAgent } = useArchiveAgent();
+  const [listWidth, setListWidth] = useState(0);
+  const handleListLayout = useCallback((event: LayoutChangeEvent) => {
+    setListWidth(event.nativeEvent.layout.width);
+  }, []);
+  const compactRows =
+    isMobile ||
+    (listWidth > 0 &&
+      listWidth < (showHostColumn ? COMPACT_ROWS_WITH_HOST_BELOW_WIDTH : COMPACT_ROWS_BELOW_WIDTH));
 
   const actionClient = useSessionStore((state) =>
     actionAgent?.serverId ? (state.sessions[actionAgent.serverId]?.client ?? null) : null,
@@ -441,7 +462,7 @@ export function AgentList({
         <SessionRow
           agent={item.agent}
           search={search}
-          isMobile={isMobile}
+          isMobile={compactRows}
           selectedAgentId={selectedAgentId}
           showAttentionIndicator={showAttentionIndicator}
           showHostColumn={showHostColumn}
@@ -453,7 +474,7 @@ export function AgentList({
     [
       handleAgentLongPress,
       handleAgentPress,
-      isMobile,
+      compactRows,
       search,
       selectedAgentId,
       showAttentionIndicator,
@@ -495,6 +516,7 @@ export function AgentList({
       <FlatList
         data={flatItems}
         style={styles.list}
+        onLayout={handleListLayout}
         contentContainerStyle={styles.listContent}
         keyExtractor={keyExtractor}
         renderItem={renderItem}
@@ -586,7 +608,9 @@ const styles = StyleSheet.create((theme) => ({
   },
   rowContent: {
     flex: 1,
-    minWidth: 0,
+    // woowtech smart: on a narrow wide-layout pane (iPad portrait, sidebar docked) the columns give
+    // way first, so the workspace, title and badges keep room to show.
+    minWidth: { xs: 0, md: 220 },
     overflow: "hidden",
   },
   rowTitleRow: {
@@ -606,8 +630,16 @@ const styles = StyleSheet.create((theme) => ({
   providerIconWrap: {
     flexShrink: 0,
   },
+  rowBadges: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[2],
+    flexShrink: 0,
+  },
   workspaceTitleText: {
-    flexShrink: { xs: 1, md: 0 },
+    // woowtech smart: shrinks on wide layouts too, so a long branch name cannot push the title out.
+    flexShrink: 1,
+    minWidth: 0,
     maxWidth: { xs: "100%", md: 320 },
     fontSize: theme.fontSize.base,
     color: theme.colors.foreground,
@@ -648,16 +680,20 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.colors.foregroundMuted,
     opacity: 0.7,
   },
+  // woowtech smart: the project, host and branch columns keep their widths where there is room and
+  // truncate where there is not (rowContent's minWidth); the time column stays whole.
   rowColumns: {
     flexDirection: "row",
     alignItems: "center",
-    flexShrink: 0,
+    flexShrink: 1,
+    minWidth: 0,
     gap: theme.spacing[3],
   },
   columnMeta: {
     fontSize: theme.fontSize.base,
     color: theme.colors.foregroundMuted,
-    flexShrink: 0,
+    flexShrink: 1,
+    minWidth: 0,
     width: 132,
   },
   columnMetaFixed: {
@@ -670,7 +706,8 @@ const styles = StyleSheet.create((theme) => ({
   columnMetaHost: {
     fontSize: theme.fontSize.base,
     color: theme.colors.foregroundMuted,
-    flexShrink: 0,
+    flexShrink: 1,
+    minWidth: 0,
     width: 120,
     marginLeft: theme.spacing[4],
     textAlign: "right" as const,

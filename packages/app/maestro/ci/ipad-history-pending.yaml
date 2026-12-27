@@ -1,0 +1,20 @@
+# iPad in portrait with the sidebar docked: the History row of an agent waiting for approval.
+# run-native.mjs runs it after ipad-touch-layout.yaml (the app is already connected to the host) and
+# after seeding a mock agent with a long title that asks for plan approval. The "1 pending" badge
+# once covered the title here. Maestro finds the badge and the title text either as their own
+# elements or inside the row's accessibility label; the screenshot shows the layout.
+appId: ${APP_ID}
+---
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: sidebar-sessions
+    timeout: 60000
+- tapOn:
+    id: sidebar-sessions
+- extendedWaitUntil:
+    visible: ".*1 pending.*"
+    timeout: 120000
+- assertVisible: ".*Show the room climate cards.*"
+- takeScreenshot: ipad-history-pending

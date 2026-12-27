@@ -12,6 +12,7 @@ import { z } from "zod";
 import { queryClient } from "@/data/query-client";
 import { APP_SETTINGS_QUERY_KEY, type AppSettings } from "@/hooks/use-settings/storage";
 import { i18n } from "@/i18n/i18next";
+import { pluginClientCodeAllowed } from "@/plugins/woowtech-ios-plugin-policy";
 import { readValidatedString } from "@/storage/validated-storage";
 import { fcmTokenSource } from "./fcm-token";
 import type { FcmTokenSource } from "./fcm-token-source";
@@ -315,6 +316,27 @@ const appNotificationPreferences: NotificationPreferencesSource = {
   },
 };
 
+/**
+ * woowtech smart (CF-1): the settings the app registers where it shows no plugin section (iOS).
+ * There the user cannot see or mute plugin notifications, so the registration turns them off and a
+ * daemon (v0.18+) sends this phone no plugin push; a computer then shows the plugin's notice itself,
+ * as when no phone would get it. The daemon only knows the token, not the platform, so the filter
+ * lives in what the app registers: it works with every host already out there, with no host update.
+ */
+export function withoutPluginNotifications(
+  source: NotificationPreferencesSource,
+): NotificationPreferencesSource {
+  const pluginsOff = (preferences: NotificationPreferences): NotificationPreferences =>
+    normalizeNotificationPreferences({
+      ...preferences,
+      plugins: { ...preferences.plugins, enabled: false },
+    });
+  return {
+    resolve: async () => pluginsOff(await source.resolve()),
+    subscribe: (listener) => source.subscribe((preferences) => listener(pluginsOff(preferences))),
+  };
+}
+
 const nativeDependencies: WoowtechPushDependencies = {
   storage: AsyncStorage,
   // As upstream's subscriptions.ts.
@@ -333,7 +355,9 @@ const nativeDependencies: WoowtechPushDependencies = {
     await setAndroidNotificationChannels(expoNotifications(), channels);
   },
   fcmTokens: fcmTokenSource,
-  notificationPreferences: appNotificationPreferences,
+  notificationPreferences: pluginClientCodeAllowed
+    ? appNotificationPreferences
+    : withoutPluginNotifications(appNotificationPreferences),
   appLanguage: {
     current: () => i18n.language,
     subscribe(listener) {

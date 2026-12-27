@@ -21,7 +21,10 @@ const { appliedBrand } = require("../../../../woowtech/brands/index.cjs");
 if (typeof startIsolatedHostDaemon !== "function") throw new Error("Host fixture did not load");
 // Chat flow only: the same mock-provider seeding the browser tests use.
 const seedMockAgent = process.env.SEED_MOCK_AGENT === "1";
-const mockAgentHelpers = seedMockAgent ? require("../../e2e/support/helpers/mock-agent.ts") : null;
+// The iPad flow also checks a History row waiting for approval (ipad-history-pending.yaml).
+const ipadFlow = process.env.MAESTRO_FLOW === "ipad-touch-layout.yaml";
+const mockAgentHelpers =
+  seedMockAgent || ipadFlow ? require("../../e2e/support/helpers/mock-agent.ts") : null;
 const hostRoutes = seedMockAgent ? require("../../src/utils/host-routes.ts") : null;
 // One word and digits: Maestro inputText and text matching both treat it literally.
 const CHAT_PROMPT = "woowchat4321";
@@ -52,6 +55,7 @@ const FLOW_CHECKS = {
     "direct host connection",
     "two home tiles share a row",
     "touch-sized sidebar plus",
+    "History pending badge clear of the title",
   ],
 };
 const IOS_SETTINGS_CHECKS = {
@@ -94,9 +98,11 @@ let passed = false;
 let measured = null;
 let reverseCreated = false;
 let mockAgent = null;
+let pendingAgent = null;
 try {
   if (process.env.SEED_PROJECT === "1") await seedProject(host.port);
   if (seedMockAgent) mockAgent = await seedChatAgent(host.port);
+  if (ipadLayout) pendingAgent = await seedPendingAgent(host.port);
   if (platform === "android") {
     await execute("adb", [...adbDeviceArgs(), "reverse", `tcp:${testPort}`, `tcp:${testPort}`], {
       timeout: 15_000,
@@ -149,7 +155,10 @@ try {
       maxBuffer: 16 * 1024 * 1024,
     });
     await writeFile(path.join(evidence, "maestro.log"), stdout + stderr);
-    if (ipadLayout) measured = await measureIpadLayout();
+    if (ipadLayout) {
+      measured = await measureIpadLayout();
+      await runIpadHistoryFlow();
+    }
     passed = true;
   }
 } catch (error) {
@@ -200,6 +209,7 @@ try {
     ).catch(() => undefined);
     try {
       if (mockAgent) await mockAgent.cleanup().catch(() => undefined);
+      if (pendingAgent) await pendingAgent.cleanup().catch(() => undefined);
       if (gate) await gate.close();
     } finally {
       await host.close();
@@ -291,6 +301,69 @@ async function seedChatAgent(port) {
       await new Promise((resolve) => setTimeout(resolve, 2000));
     }
   }
+}
+
+/** A mock agent with a long title that asks for plan approval: one pending permission. */
+async function seedPendingAgent(port) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await mockAgentHelpers.seedMockAgentWorkspace({
+        repoPrefix: "native-history-",
+        title: "Show the room climate cards in Celsius on the overview and the detail pages",
+        initialPrompt: "Emit synthetic plan approval.",
+        port,
+      });
+    } catch (error) {
+      if (attempt >= 30) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+  }
+}
+
+/** The History check, after the layout measurement (it leaves the home screen). */
+async function runIpadHistoryFlow() {
+  const outputDir = path.join(evidence, "history");
+  await mkdir(outputDir, { recursive: true });
+  const args = [
+    ...(process.env.DEVICE_ID ? ["--device", process.env.DEVICE_ID] : []),
+    "test",
+    "-e",
+    `APP_ID=${appId}`,
+    "--format",
+    "junit",
+    "--output",
+    path.join(outputDir, "results.xml"),
+    "--debug-output",
+    path.join(outputDir, "debug"),
+    "--test-output-dir",
+    path.join(outputDir, "debug"),
+    fileURLToPath(new URL("./ipad-history-pending.yaml", import.meta.url)),
+  ];
+  try {
+    const { stdout, stderr } = await execute("maestro", args, {
+      cwd: outputDir,
+      env: {
+        ...process.env,
+        JAVA_TOOL_OPTIONS: `${process.env.JAVA_TOOL_OPTIONS ?? ""} -Xmx1024m`.trim(),
+      },
+      timeout: 10 * 60_000,
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    await writeFile(path.join(outputDir, "maestro.log"), stdout + stderr);
+  } catch (error) {
+    await writeFile(
+      path.join(outputDir, "maestro.log"),
+      `${error.stdout ?? ""}${error.stderr ?? ""}\n${error}`,
+    );
+    throw error;
+  }
+  const hierarchy = await execute(
+    "maestro",
+    [...(process.env.DEVICE_ID ? ["--device", process.env.DEVICE_ID] : []), "hierarchy"],
+    { cwd: outputDir, maxBuffer: 64 * 1024 * 1024 },
+  ).catch(() => null);
+  if (hierarchy)
+    await writeFile(path.join(outputDir, "ipad-history-hierarchy.json"), hierarchy.stdout);
 }
 
 /** Registers a small demo project, so the sidebar shows a project row with its plus. */
