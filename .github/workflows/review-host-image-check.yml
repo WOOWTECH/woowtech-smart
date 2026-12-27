@@ -10,6 +10,11 @@
 name: Review host image check
 
 on:
+  # TEMPORARY: GitHub only dispatches workflows it has seen on the default branch or in a run. This push
+  # trigger (this branch only) registers the workflow; it is removed again right after, leaving dispatch only.
+  push:
+    branches: [test/review-host-image-0181-20261228]
+    paths: [.github/workflows/review-host-image-check.yml, woowtech/review-host/**]
   workflow_dispatch:
     inputs:
       brand:
@@ -50,8 +55,8 @@ jobs:
     steps:
       - id: m
         env:
-          IN_BRAND: ${{ inputs.brand }}
-          IN_ARCH: ${{ inputs.arch }}
+          IN_BRAND: ${{ inputs.brand || 'all' }}
+          IN_ARCH: ${{ inputs.arch || 'arm64' }}
         run: |
           set -euo pipefail
           case "$IN_BRAND" in all) b='["woowtech","apporo"]' ;; woowtech|apporo) b="[\"$IN_BRAND\"]" ;; *) exit 2 ;; esac
@@ -85,7 +90,7 @@ jobs:
       - name: Check out the source to build
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_ref }}
+          ref: ${{ inputs.source_ref || 'main' }}
           path: src
 
       - uses: actions/setup-node@v4
