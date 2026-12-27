@@ -177,7 +177,9 @@ try {
     if (!pushPlan.skip) {
       push = await verifyPushRegistration(pushPlan);
       if (pushPlan.required && push.status !== "registered") {
-        throw new Error(`PUSH_TOKEN_NOT_REGISTERED: ${push.status}; see result.json push`);
+        throw new Error(
+          `PUSH_TOKEN_NOT_REGISTERED: ${push.status} (Firebase file: ${push.firebase}); see result.json push`,
+        );
       }
     }
     passed = true;
@@ -436,7 +438,8 @@ function compareBoxes(a, b) {
 /**
  * The "1 pending" badge once covered the History row's title on the iPad. Measures the title
  * text's frame against the badge box and the badge's own text, so a badge drawn over the title
- * fails. Nothing found, or an empty box, is not measured and fails too.
+ * fails, and against the workspace label beside it when the row shows one. Nothing found, or an
+ * empty box, is not measured and fails too.
  */
 function measureHistoryBadge(tree) {
   const idOf = (attributes) => attributes["resource-id"] ?? attributes.identifier ?? "";
@@ -450,9 +453,14 @@ function measureHistoryBadge(tree) {
     tree,
     (a) => /^1 pending$/.test(textOf(a).trim()) && !idOf(a).startsWith("agent-row-"),
   );
+  const workspace = findNode(tree, (a) => idOf(a).startsWith("agent-row-workspace-"));
   const boxes = [title, badges, pendingText];
   const measurable = boxes.every((box) => box && box.width > 0 && box.height > 0);
-  const result = { measurable, clear: false, elements: { row, title, badges, pendingText } };
+  const result = {
+    measurable,
+    clear: false,
+    elements: { row, title, badges, pendingText, workspace },
+  };
   if (!measurable) return result;
   result.titleVsBadges = compareBoxes(title, badges);
   result.titleVsPendingText = compareBoxes(title, pendingText);
@@ -461,9 +469,13 @@ function measureHistoryBadge(tree) {
     pendingText.x2 <= badges.x2 + 1 &&
     pendingText.y1 >= badges.y1 - 1 &&
     pendingText.y2 <= badges.y2 + 1;
+  if (workspace && workspace.width > 0 && workspace.height > 0) {
+    result.workspaceVsBadges = compareBoxes(workspace, badges);
+  }
   result.clear =
     !result.titleVsBadges.overlaps &&
     !result.titleVsPendingText.overlaps &&
+    !result.workspaceVsBadges?.overlaps &&
     result.pendingTextInsideBadges;
   return result;
 }
