@@ -49,8 +49,7 @@ ios_full_screen_apps() {
   local dir="$root_evidence/ipad-full-screen-apps" key
   mkdir -p "$dir"
   xcrun simctl spawn "$DEVICE_ID" defaults read com.apple.springboard >"$dir/springboard-before.txt" 2>&1 || true
-  # NEGATIVE TEST (to be reverted): skip the Settings flow and the SpringBoard write.
-  if false && (cd "$dir" && maestro --device "$DEVICE_ID" test --debug-output "$dir/debug" \
+  if (cd "$dir" && maestro --device "$DEVICE_ID" test --debug-output "$dir/debug" \
     --test-output-dir "$dir/debug" "$script_dir/ipad-full-screen-apps.yaml") >"$dir/maestro.log" 2>&1; then
     echo "iPad multitasking: Settings flow passed"
   else
@@ -68,7 +67,7 @@ ios_full_screen_apps() {
   cat "$dir/check-after-settings.txt"
   echo "::warning::iPad multitasking: windowing still on; writing SpringBoard's keys and rebooting"
   for key in "${FULL_SCREEN_KEYS[@]}"; do
-    echo "negative test: not writing $key"
+    xcrun simctl spawn "$DEVICE_ID" defaults write com.apple.springboard "$key" -int 0
   done
   ios_reboot
   if ios_full_screen_check >"$dir/check-after-write.txt"; then
