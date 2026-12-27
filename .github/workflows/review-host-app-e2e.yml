@@ -1,0 +1,313 @@
+# woowtech smart: the phone app 0.18.1 against the 0.18.1 store-review demo host image, end to end, on a
+# GitHub runner. Manual only. Nothing here touches the review hosts, the product relays, a store or a
+# device, and nothing built here is pushed or uploaded except logs, screenshots and result.json.
+#
+# Per brand, on one ubuntu x64 runner (KVM for the emulator; the image is built for amd64 here, the
+# review hosts' arm64 build is checked by review-host-image-check.yml):
+#   - builds the review host image exactly as review-host-image-check.yml does (packs from source_ref,
+#     Apporo brand applied for apporo, review/ and apporo/ = the CI stand-ins in woowtech/review-host/
+#     standin/: fake Demo Agent, fake project, fake site; no key, host name, pairing link or user data);
+#   - gets the APK: the emulator APK of an earlier "Settings platform verification" run
+#     (android_apk_run_id), or builds one from source_ref (app_variant; no Firebase file is added);
+#   - runs woowtech/review-host/e2e/run-e2e.sh: a relay on the runner's loopback (wrangler dev --local),
+#     the image booted through its own ENTRYPOINT with the relay on, a seeded chat waiting for approval,
+#     the host's pairing link opened in the app, then Maestro: confirm -> seeded chat shows the approval
+#     card -> approve -> Demo Agent answers -> new chat -> send -> answer.
+# The pairing link stays in a 0600 file on the runner; run-e2e.sh scrubs and checks every uploaded text
+# file and keeps no picture from the pairing step (mask-check.txt).
+name: Review host app e2e
+
+on:
+  # TEMPORARY: a push of this file only registers the workflow so it can be dispatched from this
+  # branch; the plan job skips push runs. Removed once the workflow is registered.
+  push:
+    branches: [test/review-host-image-0181-20261228]
+    paths: [.github/workflows/review-host-app-e2e.yml]
+  workflow_dispatch:
+    inputs:
+      brand:
+        description: "Which brand (app + review host image)"
+        required: true
+        default: all
+        type: choice
+        options: [all, woowtech, apporo]
+      source_ref:
+        description: "Ref of the woowtech smart source for the image (and the APK when it is built here)"
+        required: true
+        default: main
+      android_apk_run_id:
+        description: "Optional: run id of a Settings platform verification run whose emulator-apk-<brand>-<sha> to install (empty = build the APK here)"
+        required: false
+        default: ""
+      app_variant:
+        description: "When the APK is built here: production = the store app, development = the .debug app"
+        required: true
+        default: production
+        type: choice
+        options: [production, development]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: review-host-app-e2e-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  ONNXRUNTIME_NODE_INSTALL: skip
+  ENTRY_SHA: 95125ed693f6c426c612251b3aeeec1e7705f3f826e2cb2f8d062aa4345afc11
+  MAESTRO_CLI_NO_ANALYTICS: "1"
+
+jobs:
+  plan:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    outputs:
+      brands: ${{ steps.m.outputs.brands }}
+    steps:
+      - id: m
+        env:
+          IN_BRAND: ${{ inputs.brand || 'all' }}
+        run: |
+          set -euo pipefail
+          case "$IN_BRAND" in all) b='["woowtech","apporo"]' ;; woowtech|apporo) b="[\"$IN_BRAND\"]" ;; *) exit 2 ;; esac
+          echo "brands=$b" >> "$GITHUB_OUTPUT"
+
+  e2e:
+    needs: plan
+    name: app e2e (${{ matrix.brand }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        brand: ${{ fromJSON(needs.plan.outputs.brands) }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      BRAND: ${{ matrix.brand }}
+      WOOWTECH_BRAND: ${{ matrix.brand }}
+      APP_VARIANT: ${{ inputs.app_variant || 'production' }}
+      IMG: review-host-e2e:${{ matrix.brand }}
+      EVIDENCE: ${{ github.workspace }}/out
+      CTX: ${{ github.workspace }}/ctx
+      HARNESS: ${{ github.workspace }}/harness/woowtech/review-host
+      NODE_OPTIONS: "--max-old-space-size=4096"
+    steps:
+      - name: Check out the harness (this branch)
+        uses: actions/checkout@v4
+        with:
+          path: harness
+          sparse-checkout: woowtech/review-host
+          persist-credentials: false
+
+      - name: Check out the source to build
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || 'main' }}
+          path: src
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: src/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Record the source
+        working-directory: src
+        run: |
+          set -euo pipefail
+          mkdir -p "$EVIDENCE"
+          echo "SOURCE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "source $(git rev-parse HEAD) version $(node -p 'require("./package.json").version') runner $(uname -m)" | tee "$EVIDENCE/source.txt"
+
+      - name: Drop the root prepare script (as upgrade-0181.sh and upstream's Dockerfile do)
+        working-directory: src
+        run: node -e 'const f="package.json",fs=require("fs");const p=JSON.parse(fs.readFileSync(f,"utf8"));delete p.scripts.prepare;fs.writeFileSync(f,JSON.stringify(p,null,2)+"\n")'
+
+      - name: Install dependencies
+        working-directory: src
+        run: node scripts/npm-retry.mjs ci
+
+      - name: Apply the brand and record the app's identity
+        working-directory: src
+        run: |
+          set -euo pipefail
+          node woowtech/tools/apply-brand.mjs "$BRAND"
+          grep -q "BRAND_ID = \"$BRAND\"" packages/protocol/src/brand-values.ts
+          node -e 'const b=require("./woowtech/brands/index.cjs").appliedBrand(); console.log("SCHEME="+b.scheme); console.log("APP_ID_PRODUCTION="+b.mobileAppId); console.log("APP_ID_DEVELOPMENT="+b.mobileAppIdDebug)' | tee -a "$GITHUB_ENV"
+
+      - name: Build the daemon packages (build:server:clean)
+        working-directory: src
+        run: npm run build:server:clean
+
+      - name: npm pack the seven @getpaseo packages (--ignore-scripts, no web UI)
+        working-directory: src
+        run: |
+          set -euo pipefail
+          mkdir -p "$CTX/packs"
+          for ws in highlight relay protocol client plugin server cli; do
+            npm pack --workspace=@getpaseo/$ws --pack-destination "$CTX/packs" --ignore-scripts >/dev/null
+          done
+          [ "$(ls "$CTX"/packs/*.tgz | wc -l)" -eq 7 ]
+          tar -tzf "$CTX"/packs/getpaseo-server-*.tgz | grep -x 'package/dist/scripts/supervisor-entrypoint.js' >/dev/null
+          tar -xOzf "$CTX"/packs/getpaseo-protocol-*.tgz package/dist/brand-values.js | grep "BRAND_ID = \"$BRAND\""
+
+      - name: Assemble the image context (stand-ins for review/ and apporo/)
+        run: |
+          set -euo pipefail
+          cp "$HARNESS/Dockerfile.review-0181" "$CTX/"
+          cp src/docker/base/rootfs/usr/local/bin/paseo-docker-entrypoint "$CTX/paseo-docker-entrypoint"
+          echo "$ENTRY_SHA  $CTX/paseo-docker-entrypoint" | sha256sum -c -
+          mkdir -p "$CTX/review" "$CTX/apporo"
+          cp -R "$HARNESS/standin/review/." "$CTX/review/"
+          if [ "$BRAND" = apporo ]; then
+            cp "$HARNESS/standin/apporo/site-lib.mjs" "$CTX/apporo/"
+            cp -R "$HARNESS/standin/apporo/apporo-site-demo" "$CTX/apporo/"
+          else
+            touch "$CTX/apporo/.keep"
+          fi
+          cd "$CTX"
+          find review apporo -type f | sort | while read -r f; do
+            if [ -s "$f" ]; then grep -qiE 'stand-in' "$f" || { echo "not a marked stand-in: $f"; exit 1; }; fi
+            echo "$(sha256sum "$f" | cut -c1-64)  $f"
+          done | tee "$EVIDENCE/standin-files.txt"
+          if grep -rInE 'srv_[A-Za-z0-9_-]{6,}|#offer=|daemonPublicKey|publicKeyB64|secretKey|privateKey|BEGIN [A-Z ]*PRIVATE|relay\.(woowtech\.io|apporo\.ai)|woowtech\.io|apporo\.ai' review apporo; then
+            echo "stand-in files contain something that looks like real host data"; exit 1
+          fi
+
+      - name: docker build (amd64, this runner)
+        run: |
+          set -euo pipefail
+          args=(--build-arg REVIEW_BRAND=woowtech)
+          if [ "$BRAND" = apporo ]; then
+            args=(--build-arg REVIEW_BRAND=apporo
+              --build-arg RELAY_HOST=relay.apporo.ai
+              --build-arg PUSH_RELAY_URL=https://www.apporo.ai/api/smart/v1/notify
+              --build-arg "DEMO_PRODUCT_NAME=Apporo smart" --build-arg "DEMO_PRODUCT_NAME_ZH=Apporo smart"
+              --build-arg DEMO_PROJECT=apporo-home-dashboard --build-arg "DEMO_PROJECT_TITLE=Apporo Home Dashboard"
+              --build-arg "DEMO_AUTHOR_NAME=Apporo Demo" --build-arg DEMO_AUTHOR_EMAIL=demo@apporo.ai
+              --build-arg APPORO_SITE_LIB=/opt/apporo-toolkit/site-lib.mjs
+              --build-arg REVIEW_SITE_WORKSPACE=/workspace/apporo-site-demo)
+          fi
+          docker build --progress plain --tag "$IMG" --file "$CTX/Dockerfile.review-0181" "${args[@]}" "$CTX" > "$EVIDENCE/image-build.log" 2>&1 || { tail -40 "$EVIDENCE/image-build.log"; exit 1; }
+          docker image ls "$IMG" | tee "$EVIDENCE/image-ls.txt"
+          docker image inspect -f '{{.Architecture}} {{.Size}}' "$IMG" | tee "$EVIDENCE/image-arch-size.txt"
+
+      - name: Expose Android command-line tools
+        run: |
+          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+
+      - name: Resolve the earlier APK run
+        id: candidate
+        if: inputs.android_apk_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN_ID: ${{ inputs.android_apk_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE_RUN_ID" =~ ^[0-9]+$ ]]
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN_ID" --jq .head_sha)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "APK_SOURCE=run $CANDIDATE_RUN_ID emulator-apk-$BRAND-$sha" | tee -a "$GITHUB_ENV"
+
+      - name: Download the earlier APK
+        if: inputs.android_apk_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.android_apk_run_id }}
+          name: emulator-apk-${{ matrix.brand }}-${{ steps.candidate.outputs.sha }}
+          path: ${{ runner.temp }}/review-e2e-apk
+
+      - name: Build the APK from source_ref (x86_64, release, no Firebase file)
+        if: inputs.android_apk_run_id == ''
+        working-directory: src
+        run: |
+          set -euo pipefail
+          npm run build:app-deps
+          (cd packages/app && npx expo prebuild --platform android --no-install)
+          test ! -e packages/app/android/app/google-services.json || { echo "unexpected google-services.json"; exit 1; }
+          (cd packages/app/android && ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon --max-workers=2 -Dorg.gradle.parallel=false --console=plain > "$EVIDENCE/gradle.log" 2>&1) || { tail -60 "$EVIDENCE/gradle.log"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/review-e2e-apk"
+          cp packages/app/android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/review-e2e-apk/app-release.apk"
+          echo "APK_SOURCE=built here from $SOURCE_SHA ($APP_VARIANT)" | tee -a "$GITHUB_ENV"
+
+      - name: Record the APK's identity
+        run: |
+          set -euo pipefail
+          APK="$RUNNER_TEMP/review-e2e-apk/app-release.apk"
+          test -f "$APK"
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BUILD_TOOLS/aapt2" dump badging "$APK" > "$EVIDENCE/apk-badging.txt"
+          PACKAGE=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" "$EVIDENCE/apk-badging.txt")
+          VERSION=$(sed -n "s/^package: .* versionName='\([^']*\)'.*/\1/p" "$EVIDENCE/apk-badging.txt")
+          echo "APK package $PACKAGE version $VERSION (brand ids: $APP_ID_PRODUCTION / $APP_ID_DEVELOPMENT)" | tee "$EVIDENCE/apk.txt"
+          [ "$PACKAGE" = "$APP_ID_PRODUCTION" ] || [ "$PACKAGE" = "$APP_ID_DEVELOPMENT" ]
+          echo "APK=$APK" >> "$GITHUB_ENV"
+          echo "APP_ID=$PACKAGE" >> "$GITHUB_ENV"
+
+      - name: Install pinned Maestro CLI
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.12.1/maestro.zip -o "$RUNNER_TEMP/maestro.zip"
+          curl -fsSL --retry 3 https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.12.1/checksums_sha256.txt -o "$RUNNER_TEMP/maestro-checksums.txt"
+          cd "$RUNNER_TEMP"
+          awk '$2 == "maestro.zip" || $2 == "*maestro.zip"' maestro-checksums.txt > maestro.sha256
+          test -s maestro.sha256
+          shasum -a 256 -c maestro.sha256
+          unzip -q maestro.zip -d maestro-cli
+          echo "$RUNNER_TEMP/maestro-cli/maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: App <-> review host end to end (run-e2e.sh)
+        env:
+          SRC: ${{ github.workspace }}/src
+          E2E: ${{ github.workspace }}/harness/woowtech/review-host/e2e
+        run: bash "$E2E/run-e2e.sh"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### app e2e: $BRAND"
+            echo '```'
+            cat "$EVIDENCE/result.json" 2>/dev/null || echo "no result.json"
+            cat "$EVIDENCE/mask-check.txt" 2>/dev/null
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          docker image rm -f "$IMG" >/dev/null 2>&1 || true
+
+      - name: Last mask gate before the upload (also when run-e2e.sh was cut off)
+        if: always()
+        run: |
+          set +e
+          rm -rf "$RUNNER_TEMP/e2e-secret"
+          find out/steps/02-pair -type f \( -name '*.png' -o -name '*hierarchy*' \) -delete 2>/dev/null
+          bad=$(grep -rIlE '(#|%23)(offer|connect)=[A-Za-z0-9_-]{8,}' out 2>/dev/null)
+          if [ -n "$bad" ]; then echo "removing files that still hold a pairing payload:"; echo "$bad"; echo "$bad" | xargs -r rm -f; exit 1; fi
+          echo "no pairing payload in out/"
+
+      - name: Upload evidence (screenshots, logs, result.json; no image, no APK)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: review-host-app-e2e-${{ matrix.brand }}
+          path: out/
+          retention-days: 14

@@ -1,0 +1,25 @@
+# review-host-app-e2e step 2: run-e2e.sh has just opened the review host's pairing link in the app
+# (adb `am start` with the brand's scheme, so the link never passes through Maestro, its logs or a
+# screenshot). Confirm the host on the sheet and wait until the app leaves the welcome screen.
+# No screenshot here: the confirmation sheet shows the host's details. run-e2e.sh uploads no
+# picture or view hierarchy from this step, not even on failure.
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible:
+      id: host-confirmation-connect
+      enabled: true
+    timeout: 90000
+# The Connect button arms one second after the sheet is shown and focused (woowtech-confirm-arming.ts).
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn:
+    id: host-confirmation-connect
+- extendedWaitUntil:
+    notVisible:
+      id: host-confirmation
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible:
+      id: welcome-screen
+    timeout: 60000

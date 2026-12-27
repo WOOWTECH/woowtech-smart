@@ -1,0 +1,15 @@
+# review-host-app-e2e step 4: approve the seeded request; the stand-in Demo Agent then answers.
+# The stand-in's allow option has the id "allow" (permission-request-action-allow); "accept" is the
+# id other agents use.
+appId: ${APP_ID}
+---
+- tapOn:
+    id: "permission-request-(accept|action-allow)"
+- extendedWaitUntil:
+    visible: ".*approved, the fake edit is done.*"
+    timeout: 90000
+- extendedWaitUntil:
+    notVisible:
+      id: permission-request-question
+    timeout: 30000
+- takeScreenshot: 04-approved-agent-reply

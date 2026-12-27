@@ -35,12 +35,15 @@ if [ -n "${EXPECT_BRAND_NAME:-}" ]; then
 fi
 # 12/27 check: `npm install -g *.tgz` must wire @getpaseo/* to the seven packs, not to copies fetched from
 # the npm registry (upstream Paseo's, without this fork's brand). A nested @getpaseo under a pack would be one.
-nested=$(ls -d $G/*/node_modules/@getpaseo/* 2>/dev/null | tr '\n' ' ')
-[ -z "$nested" ] && ok "no nested @getpaseo copies (all from the packs)" || bad "nested @getpaseo copies (from the registry?): $nested"
+# 12/28 (review): look at every depth, not only $G/<pack>/node_modules/@getpaseo/* (a copy can also sit
+# under a dependency's own node_modules, e.g. $G/server/node_modules/<dep>/node_modules/@getpaseo/*).
+nested=$(find "$G" -mindepth 3 -type d -path '*/node_modules/@getpaseo/*' -prune -print 2>/dev/null | tr '\n' ' ')
+[ -z "$nested" ] && ok "no nested @getpaseo copies at any depth (all from the packs)" || bad "nested @getpaseo copies (from the registry?): $nested"
 acp=$(cat /etc/review-acp-sdk-path 2>/dev/null)
 if [ -n "$acp" ] && [ -f "$acp" ]; then
   acpv=$(node -p "require('$(dirname "$(dirname "$acp")")/package.json').version" 2>/dev/null)
-  ok "acp sdk $acpv at $acp"
+  # 12/28 (review): the hosts' Demo Agent is written against ACP SDK 0.17.1 (0.18.1's server pins ^0.17.1).
+  [ "$acpv" = "${EXPECT_ACP_VERSION:-0.17.1}" ] && ok "acp sdk $acpv at $acp" || bad "acp sdk '$acpv' at $acp (want ${EXPECT_ACP_VERSION:-0.17.1})"
   [ "$acp" = "${EXPECT_ACP:-}" ] || echo "INFO acp-path-differs $acp"
 else
   bad "acp sdk path not found"
@@ -93,11 +96,11 @@ if [ "$up" = 1 ]; then
     # CI addition (diagnostics only): what the CLI said.
     echo "$st" | head -c 1500 | sed 's/^/diag status-out /'; head -c 1500 /tmp/smoke-status.err | sed 's/^/diag status-err /'; }
   [ "$b" = relay-off ] && ok "relay off in the smoke daemon" || bad "relay not off in the smoke daemon (${b:-?})"
-  # one live seed, as the entrypoint makes it
+  # one live seed, as the entrypoint makes it (12/28: --no-wait; 0.18.1 calls -d a deprecated alias)
   seed_live() { # seed_live <folder> <title> <prompt>
     local dir=$1 title=$2 prompt=$3 id="" i st
     P project create "$dir" >/dev/null 2>&1 || true
-    P run -d --provider demo --title "$title" --cwd "$dir" "$prompt" >/tmp/smoke-run.out 2>&1 || { bad "run '$title' failed"
+    P run --no-wait --provider demo --title "$title" --cwd "$dir" "$prompt" >/tmp/smoke-run.out 2>&1 || { bad "run '$title' failed"
       head -c 1500 /tmp/smoke-run.out | sed 's/^/diag run /'; return; } # CI addition: diag lines
     for i in $(seq 1 30); do
       id=$(P ls -a -g --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let r=JSON.parse(s);if(!Array.isArray(r))r=r.agents||[];for(const a of r)if((a.name??a.title)===process.argv[1])console.log(a.id)})' "$title" | head -1)

@@ -1,0 +1,15 @@
+# review-host-app-e2e step 3: paired through the relay, open the review host's seeded conversation
+# ("Try the demo agent", started by run-e2e.sh like the hosts' entrypoint does) and see that it waits
+# for approval. AGENT_URL is <scheme>:///h/<serverId>/agent/<agentId>.
+appId: ${APP_ID}
+---
+- takeScreenshot: 02-paired
+- openLink: ${AGENT_URL}
+- tapOn:
+    text: Open
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: permission-request-question
+    timeout: 120000
+- takeScreenshot: 03-seed-waiting-for-approval

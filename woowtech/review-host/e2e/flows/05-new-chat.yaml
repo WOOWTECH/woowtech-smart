@@ -1,0 +1,23 @@
+# review-host-app-e2e step 5: open a new chat in the same workspace, send one message and see the
+# Demo Agent's answer. CHAT_PROMPT starts with "ping": the stand-in replies "pong <prompt>".
+# The native composer has no test id (composer-input is web only); Android exposes its placeholder.
+appId: ${APP_ID}
+---
+- tapOn:
+    id: workspace-tab-switcher-trigger
+- tapOn:
+    id: workspace-tab-switcher-new-agent
+- extendedWaitUntil:
+    visible: "(Message agent.*|Message, @files, /commands)"
+    timeout: 60000
+- takeScreenshot: 05-new-chat
+- tapOn: "(Message agent.*|Message, @files, /commands)"
+- inputText: ${CHAT_PROMPT}
+- extendedWaitUntil:
+    visible: "Send message"
+    timeout: 15000
+- tapOn: "Send message"
+- extendedWaitUntil:
+    visible: ".*pong ${CHAT_PROMPT}.*"
+    timeout: 120000
+- takeScreenshot: 06-new-chat-agent-reply

@@ -1,0 +1,10 @@
+# review-host-app-e2e step 1: a freshly installed app opens on the welcome screen (nothing paired).
+appId: ${APP_ID}
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: welcome-screen
+    timeout: 90000
+- takeScreenshot: 01-welcome

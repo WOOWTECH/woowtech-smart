@@ -232,6 +232,8 @@ jobs:
           grep -q '^status: version=0.18.1$' "$OUT/boot.txt"
           grep -q '^web-ui: 404$' "$OUT/boot.txt"
           grep -q '^env: false false ' "$OUT/boot.txt"
+          # 12/28 (review): every node process of the booted image runs as paseo (uid 1000), never root.
+          grep -q '^user: paseo $' "$OUT/boot.txt" || { echo "the booted daemon does not run as paseo only"; exit 1; }
 
       - name: Summary
         if: ${{ always() }}
