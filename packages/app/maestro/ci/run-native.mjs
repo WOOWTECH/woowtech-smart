@@ -1,6 +1,15 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdtemp, mkdir, readFile, readdir, writeFile, statfs } from "node:fs/promises";
+import {
+  appendFile,
+  copyFile,
+  mkdtemp,
+  mkdir,
+  readFile,
+  readdir,
+  writeFile,
+  statfs,
+} from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
@@ -73,6 +82,12 @@ const FLOW_CHECKS = {
 };
 // woowtech smart push: the check result.json lists once the host holds this app's FCM token.
 const PUSH_CHECK = "FCM token registered with the host";
+// iOS: the check result.json lists once the system took a push `simctl push` sent the app.
+const SIMCTL_PUSH_CHECK = "simctl push notification received";
+// What the simulator's apsd logs when the host gives it no device certificate (an Apple VM).
+const APSD_CERTIFICATE_ERROR = "Could not get certificate from simulator";
+// What securityd logs for an app built without entitlements.
+const MISSING_ENTITLEMENTS = "neither application-identifier nor keychain-access-groups";
 const IOS_SETTINGS_CHECKS = {
   "devices and plugin gallery": "devices; no plugin section on iOS",
   "built-in Tasks settings": "plugin settings link opens the daemon page on iOS",
@@ -124,6 +139,8 @@ let mockAgent = null;
 let pendingAgent = null;
 let passedMaestro = false;
 let push = { ...pushPlan, status: pushPlan.skip ? "skipped" : "not-checked" };
+// iOS only: a push `simctl push` hands the simulator, which needs no APNs token.
+let simctlPush = platform === "ios" && !retryCase ? { status: "not-checked" } : null;
 try {
   if (process.env.SEED_PROJECT === "1") await seedProject(host.port);
   if (seedMockAgent) mockAgent = await seedChatAgent(host.port);
@@ -187,10 +204,17 @@ try {
     }
     if (!pushPlan.skip) {
       push = await verifyPushRegistration(pushPlan);
-      if (pushPlan.required && push.status !== "registered") {
+      // push.required is false when the simulator's log proves the runner has no APNs at all.
+      if (push.required && push.status !== "registered") {
         throw new Error(
           `PUSH_TOKEN_NOT_REGISTERED: ${push.status} (Firebase file: ${push.firebase}); see result.json push`,
         );
+      }
+    }
+    if (simctlPush) {
+      simctlPush = await verifySimctlPush();
+      if (simctlPush.status !== "received") {
+        throw new Error(`SIMCTL_PUSH_NOT_RECEIVED: ${simctlPush.status}; see simctl-push.json`);
       }
     }
     passed = true;
@@ -216,6 +240,7 @@ try {
         checks = checks.map((check) => IOS_SETTINGS_CHECKS[check] ?? check);
       }
       if (push.status === "registered") checks = [...checks, PUSH_CHECK];
+      if (simctlPush?.status === "received") checks = [...checks, SIMCTL_PUSH_CHECK];
     }
     await writeFile(
       path.join(evidence, "result.json"),
@@ -232,6 +257,7 @@ try {
           checks,
           measured,
           push,
+          simctlPush,
           hostSource: process.env.GITHUB_SHA,
         },
         null,
@@ -635,8 +661,11 @@ async function measureIpadLayout() {
  * woowtech smart push: whether this run checks that the app registers its FCM token with the host.
  * Only woowtech's development app has a development Firebase project, which the workflow writes
  * for a candidate it builds. The production app is the store's package id, which that project
- * does not know, and Apporo has no development project. iOS simulators get no APNs token from an
- * unsigned build, so iOS only records what it saw. Android requires the token.
+ * does not know, and Apporo has no development project. Android requires the token. iOS requires
+ * it too for a candidate built here with the file (signed ad hoc, with aps-environment), unless the
+ * simulator's apsd shows the runner cannot reach APNs at all (verifyPushRegistration): an Apple
+ * virtual machine, such as GitHub's macOS runners, gives the simulator no device certificate
+ * (MobileActivation "Client is not supported"), so no app on it gets an APNs token.
  */
 function pushCheckPlan() {
   const brand = process.env.WOOWTECH_BRAND ?? "woowtech";
@@ -661,14 +690,6 @@ function pushCheckPlan() {
       reason: "the development Firebase project does not know the store package id",
     };
   }
-  if (platform === "ios") {
-    return {
-      ...base,
-      skip: false,
-      required: false,
-      reason: "iOS simulator: recorded, not required",
-    };
-  }
   if (reused) {
     return {
       ...base,
@@ -677,11 +698,22 @@ function pushCheckPlan() {
       reason: "reused candidate: recorded, not required",
     };
   }
+  if (platform === "ios" && firebase !== "debug") {
+    return {
+      ...base,
+      skip: false,
+      required: false,
+      reason: "iOS build without the development Firebase file: recorded, not required",
+    };
+  }
   return {
     ...base,
     skip: false,
     required: true,
-    reason: "Android development build with Firebase",
+    reason:
+      platform === "ios"
+        ? "iOS development build with Firebase, signed ad hoc with aps-environment"
+        : "Android development build with Firebase",
   };
 }
 
@@ -792,13 +824,37 @@ async function readDevicePushLog() {
       "--style",
       "compact",
       "--predicate",
-      'eventMessage CONTAINS "PushNotifications" OR eventMessage CONTAINS[c] "apns" OR eventMessage CONTAINS "FirebaseMessaging" OR eventMessage CONTAINS "remote notifications"',
+      [
+        'eventMessage CONTAINS "PushNotifications"',
+        'eventMessage CONTAINS[c] "apns"',
+        'eventMessage CONTAINS "FirebaseMessaging"',
+        'eventMessage CONTAINS "remote notifications"',
+        // apsd, the simulator's push daemon, borrows the host's device certificate for APNs.
+        `eventMessage CONTAINS "${APSD_CERTIFICATE_ERROR}"`,
+        // An app without entitlements (an unsigned build) gets neither pushes nor the Keychain.
+        'eventMessage CONTAINS "aps-environment"',
+        `eventMessage CONTAINS "${MISSING_ENTITLEMENTS}"`,
+        // The notification permission prompt's answer, which Maestro's driver taps.
+        `(eventMessage CONTAINS "${appId}" AND (eventMessage CONTAINS "Approved by user" OR eventMessage CONTAINS "Denied by user"))`,
+      ].join(" OR "),
     ],
     { timeout: 120_000, maxBuffer: 64 * 1024 * 1024 },
   ).catch((error) => ({ stdout: error.stdout ?? "" }));
   const lines = stdout.split("\n").filter((line) => line.trim() && !line.startsWith("Timestamp"));
+  const certificateErrors = lines.filter((line) => line.includes(APSD_CERTIFICATE_ERROR));
+  const withoutTime = (line) => line.replace(/^\S+ \S+\s+\S+\s+/, "");
   return {
     source: "simulator log show",
+    apsdCertificateErrors: certificateErrors.length,
+    apsdCertificateError:
+      certificateErrors.length > 0 ? redact(withoutTime(certificateErrors[0])) : null,
+    missingApsEnvironment: lines.filter((line) => /no valid .?aps-environment/i.test(line)).length,
+    missingEntitlements: lines.filter((line) => line.includes(MISSING_ENTITLEMENTS)).length,
+    notificationPermission: lines.some((line) => line.includes("Approved by user"))
+      ? "approved"
+      : lines.some((line) => line.includes("Denied by user"))
+        ? "denied"
+        : "not-asked",
     pushWarnings: lines
       .filter((line) => /\[PushNotifications\]/.test(line))
       .slice(0, 10)
@@ -835,6 +891,163 @@ async function verifyPushRegistration(plan) {
     relayPushes: relay.pushes.length,
     deviceLog: await readDevicePushLog(),
   };
+  // iOS: no APNs token can exist when the simulator's apsd gets no device certificate from the
+  // host. That is the runner (an Apple virtual machine), not the app, so the check is recorded
+  // with the cause instead of failing. Any other missing token still fails.
+  if (
+    platform === "ios" &&
+    result.required &&
+    result.status !== "registered" &&
+    result.deviceLog.apsdCertificateErrors > 0
+  ) {
+    result.required = false;
+    result.waived = "runner-apns-unavailable";
+    result.waivedBecause =
+      "The simulator's apsd got no device certificate from the host (MobileActivation: Client is not supported), so it never connected to APNs and no app on this runner can get an APNs token, hence no FCM token.";
+  }
   await writeFile(path.join(evidence, "push-check.json"), JSON.stringify(result, null, 2));
+  await appendSummary([
+    `### ${platform} / ${process.env.WOOWTECH_BRAND ?? "woowtech"}: FCM token ${result.status}`,
+    `- required: ${result.required}${result.waived ? ` (waived: ${result.waived})` : ""}; ${result.reason}`,
+    ...(platform === "ios"
+      ? [
+          `- apsd device-certificate errors: ${result.deviceLog.apsdCertificateErrors}; missing entitlements: ${result.deviceLog.missingEntitlements}; missing aps-environment: ${result.deviceLog.missingApsEnvironment}; notification permission: ${result.deviceLog.notificationPermission}`,
+          ...(result.waivedBecause ? [`- ${result.waivedBecause}`] : []),
+        ]
+      : []),
+  ]);
   return result;
+}
+
+/**
+ * iOS: hands the simulator a push for the app with `simctl push`, which needs no APNs token, and
+ * checks the system took it. The app goes to the background first (Settings opens), so iOS shows
+ * the banner whatever the app does with pushes in the foreground. The system's log
+ * (UserNotifications, for this bundle id, after the push) and the banner read off two screenshots
+ * (macOS Vision) are both recorded; either one proves the push reached the app's notifications.
+ */
+async function verifySimctlPush() {
+  const deviceId = process.env.DEVICE_ID;
+  if (!deviceId) return { status: "no-device" };
+  // Digits read reliably off a screenshot.
+  const nonce = String(100000 + Math.floor(Math.random() * 900000));
+  const title = `Push check ${nonce}`;
+  const payloadFile = path.join(evidence, "simctl-push-payload.json");
+  await writeFile(
+    payloadFile,
+    JSON.stringify(
+      {
+        "Simulator Target Bundle": appId,
+        aps: { alert: { title, body: "simctl push reached the app" }, sound: "default" },
+      },
+      null,
+      2,
+    ),
+  );
+  await execute("xcrun", ["simctl", "launch", deviceId, "com.apple.Preferences"], {
+    timeout: 60_000,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 3000));
+  // log show --start reads the simulator's local time, which is the runner's.
+  const start = new Date(Date.now() - 1000);
+  const pad = (value) => String(value).padStart(2, "0");
+  const day = `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}`;
+  const time = `${pad(start.getHours())}:${pad(start.getMinutes())}:${pad(start.getSeconds())}`;
+  const startText = `${day} ${time}`;
+  const sent = await execute("xcrun", ["simctl", "push", deviceId, appId, payloadFile], {
+    timeout: 60_000,
+  }).then(
+    ({ stdout, stderr }) => ({ ok: true, output: `${stdout}${stderr}`.trim() }),
+    (error) => ({ ok: false, output: `${error.stdout ?? ""}${error.stderr ?? ""}${error}`.trim() }),
+  );
+  const screenshots = [];
+  for (const [index, wait] of [1500, 1500].entries()) {
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    const file = path.join(evidence, `simctl-push-${index + 1}.png`);
+    const taken = await execute("xcrun", ["simctl", "io", deviceId, "screenshot", file], {
+      timeout: 60_000,
+    }).then(
+      () => true,
+      () => false,
+    );
+    if (taken) screenshots.push(file);
+  }
+  await new Promise((resolve) => setTimeout(resolve, 2000));
+  const { stdout: logText } = await execute(
+    "xcrun",
+    [
+      "simctl",
+      "spawn",
+      deviceId,
+      "log",
+      "show",
+      "--start",
+      startText,
+      "--style",
+      "compact",
+      "--predicate",
+      `subsystem BEGINSWITH "com.apple.UserNotifications" AND eventMessage CONTAINS "${appId}"`,
+    ],
+    { timeout: 120_000, maxBuffer: 64 * 1024 * 1024 },
+  ).catch((error) => ({ stdout: error.stdout ?? "" }));
+  const logLines = logText
+    .split("\n")
+    .filter((line) => line.includes(appId))
+    .map(redact);
+  await writeFile(path.join(evidence, "simctl-push-log.txt"), `${logLines.join("\n")}\n`);
+  const receipt =
+    /Received (remote|incoming)? ?(push|notification)|Saving notification|Deliver(ing|ed)? (push|notification|user visible)|Adding notification/i;
+  const receivedLines = logLines.filter((line) => receipt.test(line));
+  let bannerSeenIn = null;
+  const moduleCache = await mkdtemp(path.join(tmpdir(), "push-ocr-"));
+  for (const file of screenshots) {
+    const ocr = await execute(
+      "xcrun",
+      [
+        "swift",
+        "-module-cache-path",
+        moduleCache,
+        fileURLToPath(new URL("./ocr-text-boxes.swift", import.meta.url)),
+        file,
+      ],
+      { timeout: 5 * 60_000, maxBuffer: 16 * 1024 * 1024 },
+    ).catch(() => null);
+    if (!ocr) continue;
+    let lines = [];
+    try {
+      lines = JSON.parse(ocr.stdout).lines ?? [];
+    } catch {
+      lines = [];
+    }
+    if (lines.some((line) => String(line.text).includes(nonce))) {
+      bannerSeenIn = path.relative(evidence, file);
+      break;
+    }
+  }
+  const result = {
+    check: SIMCTL_PUSH_CHECK,
+    status: !sent.ok
+      ? "not-sent"
+      : receivedLines.length > 0 || bannerSeenIn
+        ? "received"
+        : "not-received",
+    title,
+    simctlOutput: redact(sent.output),
+    systemLogLines: logLines.length,
+    receivedLogLines: receivedLines.slice(0, 5).map((line) => line.replace(/^\S+ \S+\s+/, "")),
+    bannerSeenIn,
+    screenshots: screenshots.map((file) => path.relative(evidence, file)),
+  };
+  await writeFile(path.join(evidence, "simctl-push.json"), JSON.stringify(result, null, 2));
+  await appendSummary([
+    `### ios / ${process.env.WOOWTECH_BRAND ?? "woowtech"}: simctl push ${result.status}`,
+    `- system log lines for the app: ${result.systemLogLines}, receipt lines: ${receivedLines.length}; banner on screenshot: ${bannerSeenIn ?? "no"}`,
+  ]);
+  return result;
+}
+
+/** Appends lines to the job summary on GitHub, and does nothing elsewhere. */
+async function appendSummary(lines) {
+  if (!process.env.GITHUB_STEP_SUMMARY) return;
+  await appendFile(process.env.GITHUB_STEP_SUMMARY, `${lines.join("\n")}\n`).catch(() => undefined);
 }
