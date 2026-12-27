@@ -231,8 +231,15 @@ appId: ${APP_ID}
     optional: true
 - waitForAnimationToEnd:
     timeout: 5000
-- runFlow:
-    when:
+# The keyboard can come up after the first check, so wait for it briefly and keep hiding it
+# while the terminal still offers to.
+- extendedWaitUntil:
+    visible: "Hide keyboard"
+    timeout: 8000
+    optional: true
+- repeat:
+    times: 3
+    while:
       visible: "Hide keyboard"
     commands:
       - tapOn:
