@@ -55,9 +55,7 @@ function renderRow(hostLabel: string) {
     ),
   );
   const host = container.querySelector<HTMLElement>('[data-testid="workspace-header-host"]');
-  const project = container.querySelector<HTMLElement>(
-    '[data-testid="workspace-header-subtitle"]',
-  );
+  const project = container.querySelector<HTMLElement>('[data-testid="workspace-header-subtitle"]');
   const label = Array.from(host?.querySelectorAll<HTMLElement>("div, span") ?? []).find(
     (element) => element.textContent === hostLabel && element.children.length === 0,
   );
