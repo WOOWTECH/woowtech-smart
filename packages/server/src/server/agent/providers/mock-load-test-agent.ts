@@ -1067,7 +1067,20 @@ export class MockLoadTestAgentSession implements AgentSession {
   }
 
   async getAvailableModes(): Promise<AgentMode[]> {
-    return getAgentProviderDefinition(MOCK_LOAD_TEST_PROVIDER_ID).modes;
+    const modes: AgentMode[] = getAgentProviderDefinition(MOCK_LOAD_TEST_PROVIDER_ID).modes;
+    if (this.modelId !== "sonnet") return modes;
+    // Store screenshots (test branch): wide layouts show the mode; use a neutral one.
+    return modes.map((mode) =>
+      mode.id === "load-test"
+        ? {
+            ...mode,
+            label: "Always Ask",
+            description: "Prompts for permission the first time a tool is used",
+            icon: "Shield",
+            colorTier: "safe",
+          }
+        : mode,
+    );
   }
 
   async getCurrentMode(): Promise<string | null> {
