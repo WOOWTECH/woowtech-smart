@@ -1,0 +1,252 @@
+# woowtech smart: proves that the 0.18.1 store-review demo host image (woowtech/review-host/Dockerfile.review-0181)
+# builds on Linux and that its daemon starts, without the Mac's disk. Manual only.
+#
+# It builds the image the way the Mac's upgrade-0181.sh `prepare` does (npm ci, Apporo brand applied for apporo,
+# build:server:clean, `npm pack --ignore-scripts` of the seven @getpaseo packages, the tree's
+# paseo-docker-entrypoint), but review/ and apporo/ are the CI stand-ins in woowtech/review-host/standin/
+# (fake agent, fake project, fake site: no key, host name, pairing link or user data). Then it runs
+# woowtech/review-host/smoke/in-image-smoke.sh in a throw-away container with no network, and boots the image
+# through its own ENTRYPOINT once. The image is never pushed and never uploaded; only logs and a JSON summary are.
+name: Review host image check
+
+on:
+  workflow_dispatch:
+    inputs:
+      brand:
+        description: "Which review host image to build"
+        required: true
+        default: all
+        type: choice
+        options: [all, woowtech, apporo]
+      arch:
+        description: "Runner architecture (the review hosts run on Apple silicon: arm64)"
+        required: true
+        default: arm64
+        type: choice
+        options: [arm64, amd64, both]
+      source_ref:
+        description: "Ref of the woowtech smart source to build"
+        required: true
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: review-host-image-check-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  ONNXRUNTIME_NODE_INSTALL: skip
+  EXPECT_ACP: /usr/local/lib/node_modules/@getpaseo/server/node_modules/@agentclientprotocol/sdk/dist/acp.js
+  ENTRY_SHA: 95125ed693f6c426c612251b3aeeec1e7705f3f826e2cb2f8d062aa4345afc11
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      brands: ${{ steps.m.outputs.brands }}
+      runners: ${{ steps.m.outputs.runners }}
+    steps:
+      - id: m
+        env:
+          IN_BRAND: ${{ inputs.brand }}
+          IN_ARCH: ${{ inputs.arch }}
+        run: |
+          set -euo pipefail
+          case "$IN_BRAND" in all) b='["woowtech","apporo"]' ;; woowtech|apporo) b="[\"$IN_BRAND\"]" ;; *) exit 2 ;; esac
+          case "$IN_ARCH" in arm64) r='["ubuntu-24.04-arm"]' ;; amd64) r='["ubuntu-24.04"]' ;; both) r='["ubuntu-24.04-arm","ubuntu-24.04"]' ;; *) exit 2 ;; esac
+          echo "brands=$b" >> "$GITHUB_OUTPUT"
+          echo "runners=$r" >> "$GITHUB_OUTPUT"
+
+  image:
+    needs: plan
+    name: image (${{ matrix.brand }}, ${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        brand: ${{ fromJSON(needs.plan.outputs.brands) }}
+        runner: ${{ fromJSON(needs.plan.outputs.runners) }}
+    env:
+      BRAND: ${{ matrix.brand }}
+      IMG: review-host-check:${{ matrix.brand }}
+      OUT: ${{ github.workspace }}/out
+      CTX: ${{ github.workspace }}/ctx
+      HARNESS: ${{ github.workspace }}/harness/woowtech/review-host
+    steps:
+      - name: Check out the harness (this branch)
+        uses: actions/checkout@v4
+        with:
+          path: harness
+          sparse-checkout: woowtech/review-host
+
+      - name: Check out the source to build
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref }}
+          path: src
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: src/package-lock.json
+
+      - name: Record the source
+        working-directory: src
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT"
+          echo "source $(git rev-parse HEAD) version $(node -p 'require("./package.json").version') runner $(uname -m)" | tee "$OUT/source.txt"
+
+      - name: Drop the root prepare script (as upgrade-0181.sh and upstream's Dockerfile do)
+        working-directory: src
+        run: node -e 'const f="package.json",fs=require("fs");const p=JSON.parse(fs.readFileSync(f,"utf8"));delete p.scripts.prepare;fs.writeFileSync(f,JSON.stringify(p,null,2)+"\n")'
+
+      - name: Install dependencies
+        working-directory: src
+        run: node scripts/npm-retry.mjs ci
+
+      - name: Apply the Apporo brand
+        if: ${{ matrix.brand == 'apporo' }}
+        working-directory: src
+        run: node woowtech/tools/apply-brand.mjs apporo
+
+      - name: Check brand-values.ts names the brand
+        working-directory: src
+        run: grep -q "BRAND_ID = \"$BRAND\"" packages/protocol/src/brand-values.ts
+
+      - name: Build the daemon packages (build:server:clean)
+        working-directory: src
+        run: npm run build:server:clean
+
+      - name: npm pack the seven @getpaseo packages (--ignore-scripts, no web UI)
+        working-directory: src
+        run: |
+          set -euo pipefail
+          test -f packages/server/dist/scripts/supervisor-entrypoint.js
+          test -f packages/cli/dist/run.js
+          mkdir -p "$CTX/packs"
+          for ws in highlight relay protocol client plugin server cli; do
+            npm pack --workspace=@getpaseo/$ws --pack-destination "$CTX/packs" --ignore-scripts >/dev/null
+          done
+          [ "$(ls "$CTX"/packs/*.tgz | wc -l)" -eq 7 ]
+          tar -tzf "$CTX"/packs/getpaseo-server-*.tgz | grep -q '^package/dist/scripts/supervisor-entrypoint.js$'
+          tar -xOzf "$CTX"/packs/getpaseo-protocol-*.tgz package/dist/brand-values.js | grep -q "BRAND_ID = \"$BRAND\""
+          ls -l "$CTX/packs" | tee "$OUT/packs.txt"
+
+      - name: Assemble the image context (stand-ins for review/ and apporo/)
+        run: |
+          set -euo pipefail
+          cp "$HARNESS/Dockerfile.review-0181" "$CTX/"
+          cp src/docker/base/rootfs/usr/local/bin/paseo-docker-entrypoint "$CTX/paseo-docker-entrypoint"
+          echo "$ENTRY_SHA  $CTX/paseo-docker-entrypoint" | sha256sum -c -
+          mkdir -p "$CTX/review" "$CTX/apporo"
+          cp -R "$HARNESS/standin/review/." "$CTX/review/"
+          if [ "$BRAND" = apporo ]; then
+            cp "$HARNESS/standin/apporo/site-lib.mjs" "$CTX/apporo/"
+            cp -R "$HARNESS/standin/apporo/apporo-site-demo" "$CTX/apporo/"
+          else
+            touch "$CTX/apporo/.keep"
+          fi
+          # Every review/ and apporo/ file must be a marked stand-in, with nothing that looks like a host's data.
+          cd "$CTX"
+          find review apporo -type f | sort | while read -r f; do
+            sum=$(sha256sum "$f" | cut -c1-64)
+            if [ -s "$f" ]; then grep -qiE 'stand-in' "$f" || { echo "not a marked stand-in: $f"; exit 1; }; fi
+            echo "$sum  $f"
+          done | tee "$OUT/standin-files.txt"
+          if grep -rInE 'srv_[A-Za-z0-9_-]{6,}|#offer=|daemonPublicKey|publicKeyB64|secretKey|privateKey|BEGIN [A-Z ]*PRIVATE|relay\.(woowtech\.io|apporo\.ai)|woowtech\.io|apporo\.ai' review apporo; then
+            echo "stand-in files contain something that looks like real host data"; exit 1
+          fi
+          echo "stand-in audit: clean" | tee -a "$OUT/standin-files.txt"
+
+      - name: Free the source tree's node_modules before the image build
+        run: rm -rf src/node_modules src/packages/*/node_modules src/plugins/*/node_modules src/plugins/node_modules; df -h / | tail -1
+
+      - name: docker build
+        run: |
+          set -euo pipefail
+          args=(--build-arg REVIEW_BRAND=woowtech)
+          if [ "$BRAND" = apporo ]; then
+            # Same build args as upgrade-0181.sh brand_setup (public product names and endpoints from woowtech/brands).
+            args=(--build-arg REVIEW_BRAND=apporo
+              --build-arg RELAY_HOST=relay.apporo.ai
+              --build-arg PUSH_RELAY_URL=https://www.apporo.ai/api/smart/v1/notify
+              --build-arg "DEMO_PRODUCT_NAME=Apporo smart" --build-arg "DEMO_PRODUCT_NAME_ZH=Apporo smart"
+              --build-arg DEMO_PROJECT=apporo-home-dashboard --build-arg "DEMO_PROJECT_TITLE=Apporo Home Dashboard"
+              --build-arg "DEMO_AUTHOR_NAME=Apporo Demo" --build-arg DEMO_AUTHOR_EMAIL=demo@apporo.ai
+              --build-arg APPORO_SITE_LIB=/opt/apporo-toolkit/site-lib.mjs
+              --build-arg REVIEW_SITE_WORKSPACE=/workspace/apporo-site-demo)
+          fi
+          start=$(date +%s)
+          docker build --progress plain --tag "$IMG" --file "$CTX/Dockerfile.review-0181" "${args[@]}" "$CTX" 2>&1 | tee "$OUT/build.log"
+          echo "build seconds $(( $(date +%s) - start ))" | tee -a "$OUT/build.log"
+          size=$(docker image inspect -f '{{.Size}}' "$IMG")
+          echo "$size" > "$OUT/image-size-bytes.txt"
+          docker image ls "$IMG" | tee "$OUT/image-ls.txt"
+          docker history --no-trunc=false "$IMG" | tee "$OUT/image-history.txt"
+
+      - name: Smoke test (in-image-smoke.sh, fresh identity, relay off, no network)
+        run: |
+          set -euo pipefail
+          name="woowtech smart"; [ "$BRAND" = apporo ] && name="Apporo smart"
+          docker run --rm --network none \
+            --mount "type=bind,source=$HARNESS/smoke,target=/smoke,readonly" \
+            -e EXPECT_BRAND="$BRAND" -e EXPECT_BRAND_NAME="$name" -e EXPECT_ACP="$EXPECT_ACP" \
+            --entrypoint /bin/bash "$IMG" /smoke/in-image-smoke.sh > "$OUT/smoke.txt" 2>&1 || true
+          grep -v '^info ' "$OUT/smoke.txt"
+          grep -q '^SMOKE PASS$' "$OUT/smoke.txt"
+
+      - name: Boot through the image's ENTRYPOINT (stand-in entrypoint, no network)
+        run: |
+          set -euo pipefail
+          docker run -d --name review-boot --network none "$IMG" >/dev/null
+          up=0
+          for _ in $(seq 1 60); do
+            if docker exec review-boot curl -fsS -m 3 http://127.0.0.1:6767/api/health >/dev/null 2>&1; then up=1; break; fi
+            sleep 2
+          done
+          {
+            echo "health: $([ "$up" = 1 ] && echo up || echo DOWN)"
+            echo "status: $(docker exec review-boot curl -fsS -m 3 http://127.0.0.1:6767/api/status | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log("version="+j.version)})')"
+            echo "web-ui: $(docker exec review-boot curl -s -o /dev/null -w '%{http_code}' -m 3 http://127.0.0.1:6767/)"
+            echo "cli: $(docker exec review-boot paseo --version)"
+            echo "env: $(docker exec review-boot printenv ENABLE_CLAUDEAI_MCP_SERVERS PASEO_WEB_UI_ENABLED DEMO_PRODUCT_NAME | tr '\n' ' ')"
+            echo "user: $(docker exec review-boot ps -o user= -C node | sort -u | tr '\n' ' ')"
+          } | tee "$OUT/boot.txt"
+          docker logs review-boot 2>&1 | tail -20 | sed 's/^/log  /' | tee -a "$OUT/boot.txt"
+          docker rm -f review-boot >/dev/null
+          grep -q '^health: up$' "$OUT/boot.txt"
+          grep -q '^status: version=0.18.1$' "$OUT/boot.txt"
+          grep -q '^web-ui: 404$' "$OUT/boot.txt"
+          grep -q '^env: false false ' "$OUT/boot.txt"
+
+      - name: Summary
+        if: ${{ always() }}
+        run: |
+          set -uo pipefail
+          size=$(cat "$OUT/image-size-bytes.txt" 2>/dev/null || echo 0)
+          smoke=$(tail -1 "$OUT/smoke.txt" 2>/dev/null || echo "not run")
+          acp=$(sed -n 's/^INFO acp-path-differs //p' "$OUT/smoke.txt" 2>/dev/null)
+          boot=$(head -1 "$OUT/boot.txt" 2>/dev/null || echo "not run")
+          node -e 'const [brand,runner,src,size,smoke,acp,boot]=process.argv.slice(1);console.log(JSON.stringify({brand,runner,source:src,imageSizeBytes:Number(size),imageSizeMiB:Math.round(Number(size)/1048576),smoke,acpPathDiffers:acp||null,boot},null,2))' \
+            "$BRAND" "${{ matrix.runner }}" "$(cat "$OUT/source.txt" 2>/dev/null)" "$size" "$smoke" "$acp" "$boot" | tee "$OUT/result.json"
+          {
+            echo "### $BRAND on ${{ matrix.runner }}"
+            echo '```'
+            cat "$OUT/result.json"
+            grep -v '^info ' "$OUT/smoke.txt" 2>/dev/null
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          docker image rm -f "$IMG" >/dev/null 2>&1 || true
+
+      - name: Upload logs (no image)
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: review-host-image-${{ matrix.brand }}-${{ matrix.runner }}
+          path: out/
+          retention-days: 14

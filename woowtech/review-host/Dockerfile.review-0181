@@ -1,0 +1,124 @@
+# syntax=docker/dockerfile:1
+# Repository copy (woowtech/review-host/), byte-for-byte the Mac's release-0181-prep/review-host-upgrade/
+# Dockerfile.review-0181 below this note. In .github/workflows/review-host-image-check.yml, review/ and
+# apporo/ are the CI stand-ins from woowtech/review-host/standin/ (fake agent, fake project, fake site), never
+# the hosts' files; the Dockerfile itself needed no change for them.
+# Review demo host 0.18.1 (prepared 2026-12-27, NOT YET BUILT). One image per brand, built by
+# upgrade-0181.sh from a staged context:
+#   packs/*.tgz                 the seven @getpaseo packs, `npm pack --ignore-scripts` on the Mac from a
+#                               0.18.1 tree (Apporo: woowtech/tools/apply-brand.mjs apporo applied first)
+#   paseo-docker-entrypoint     docker/base/rootfs/usr/local/bin/paseo-docker-entrypoint of that tree
+#                               (sha256 95125ed6..., same as in the 0.8.1 images)
+#   review/                     /opt/review-demo as it runs today (sha256 checked by the script)
+#   apporo/                     Apporo: site-lib.mjs and apporo-site-demo/ (sha256 checked); woowtech: only .keep
+#
+# Same runtime as upstream's docker/base/Dockerfile (node:22-bookworm-slim, the same apt packages, user
+# paseo 1000, /etc/paseo-server-entry), plus the review layer (iptables, util-linux, the brand's build
+# args) and, for Apporo, the site overlay. What is different from the 11/14 images:
+#   - no `npm ci` of the monorepo in the builder (that grew it to 7.4 GiB on 11/14): the packs are built on
+#     the Mac with node_modules cloned (cp -c -R) from the release tree, and only the runtime dependencies
+#     are installed here (Linux builds of node-pty etc.);
+#   - no daemon web UI in the packs (PASEO_WEB_UI_ENABLED=false on the review hosts, web-ui.ts serves 404);
+#   - ENABLE_CLAUDEAI_MCP_SERVERS=false set in the image (the 0.8.1 images did not set it; claude is
+#     disabled in config.json anyway, this is belt and braces).
+ARG NODE_IMAGE=node:22-bookworm-slim
+FROM ${NODE_IMAGE}
+
+ARG RELAY_HOST=relay.woowtech.io
+ARG PUSH_RELAY_URL=https://push.woowtech.io/api/smart/v1/notify
+ARG DEMO_PRODUCT_NAME="woowtech smart"
+ARG DEMO_PRODUCT_NAME_ZH="渥屋智能"
+ARG DEMO_PROJECT=woow-home-dashboard
+ARG DEMO_PROJECT_TITLE="WOOW Home Dashboard"
+ARG DEMO_AUTHOR_NAME="WOOWTECH Demo"
+ARG DEMO_AUTHOR_EMAIL=demo@woowtech.io
+# "apporo" adds the site overlay; anything else builds woowtech smart's host.
+ARG REVIEW_BRAND=woowtech
+# Apporo only (site overlay of 11/06); empty for woowtech, which the entrypoint treats as "no site demo".
+ARG APPORO_SITE_LIB=
+ARG REVIEW_SITE_WORKSPACE=
+
+ENV HOME=/home/paseo \
+    PASEO_HOME=/home/paseo/.paseo \
+    PASEO_LISTEN=127.0.0.1:6767 \
+    PASEO_WEB_UI_ENABLED=false \
+    PASEO_RELAY_ENABLED=true \
+    PASEO_LOG_FORMAT=json \
+    PASEO_LOG_LEVEL=info \
+    CLAUDE_CONFIG_DIR=/home/paseo/.claude \
+    CODEX_HOME=/home/paseo/.codex \
+    XDG_CONFIG_HOME=/home/paseo/.config \
+    XDG_DATA_HOME=/home/paseo/.local/share \
+    XDG_STATE_HOME=/home/paseo/.local/state \
+    XDG_CACHE_HOME=/home/paseo/.cache \
+    ONNXRUNTIME_NODE_INSTALL=skip \
+    ENABLE_CLAUDEAI_MCP_SERVERS=false \
+    WOOWTECH_PUSH_RELAY_URL="${PUSH_RELAY_URL}" \
+    REVIEW_RELAY_HOST="${RELAY_HOST}" \
+    DEMO_PRODUCT_NAME="${DEMO_PRODUCT_NAME}" \
+    DEMO_PRODUCT_NAME_ZH="${DEMO_PRODUCT_NAME_ZH}" \
+    DEMO_PROJECT="${DEMO_PROJECT}" \
+    DEMO_PROJECT_TITLE="${DEMO_PROJECT_TITLE}" \
+    DEMO_AUTHOR_NAME="${DEMO_AUTHOR_NAME}" \
+    DEMO_AUTHOR_EMAIL="${DEMO_AUTHOR_EMAIL}" \
+    APPORO_SITE_LIB="${APPORO_SITE_LIB}" \
+    REVIEW_SITE_WORKSPACE="${REVIEW_SITE_WORKSPACE}"
+
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+      bash ca-certificates curl git gosu lbzip2 openssh-client procps tini \
+      iptables util-linux; \
+    rm -rf /var/lib/apt/lists/*
+
+COPY packs/ /tmp/paseo-packs/
+RUN set -eux; \
+    npm install -g /tmp/paseo-packs/*.tgz; \
+    rm -rf /tmp/paseo-packs; \
+    npm cache clean --force; \
+    server_entry="$(npm root -g)/@getpaseo/server/dist/scripts/supervisor-entrypoint.js"; \
+    test -f "$server_entry"; \
+    printf '%s\n' "$server_entry" > /etc/paseo-server-entry; \
+    node --check "$server_entry"; \
+    test "$(paseo --version 2>/dev/null | grep -o '[0-9][0-9.]*' | head -1)" = 0.18.1
+
+RUN set -eux; \
+    existing_group="$(getent group 1000 | cut -d: -f1 || true)"; \
+    if [ -n "$existing_group" ] && [ "$existing_group" != "paseo" ]; then \
+      groupmod --new-name paseo "$existing_group"; \
+    elif [ -z "$existing_group" ]; then \
+      groupadd --gid 1000 paseo; \
+    fi; \
+    existing_user="$(getent passwd 1000 | cut -d: -f1 || true)"; \
+    if [ -n "$existing_user" ] && [ "$existing_user" != "paseo" ]; then \
+      usermod --login paseo --gid paseo --home /home/paseo --shell /bin/bash "$existing_user"; \
+    elif [ -z "$existing_user" ]; then \
+      useradd --uid 1000 --gid paseo --create-home --home-dir /home/paseo --shell /bin/bash paseo; \
+    fi; \
+    mkdir -p /workspace "$PASEO_HOME" "$CLAUDE_CONFIG_DIR" "$CODEX_HOME" \
+      "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME"; \
+    chown -R paseo:paseo /home/paseo /workspace
+
+COPY --chmod=755 paseo-docker-entrypoint /usr/local/bin/paseo-docker-entrypoint
+COPY review/ /opt/review-demo/
+COPY apporo/ /tmp/review-apporo/
+RUN set -eux; \
+    chmod 755 /opt/review-demo/seed-project.sh /opt/review-demo/review-demo-entrypoint.sh; \
+    if [ "$REVIEW_BRAND" = apporo ]; then \
+      mkdir -p /opt/apporo-toolkit; \
+      mv /tmp/review-apporo/site-lib.mjs /opt/apporo-toolkit/site-lib.mjs; \
+      mv /tmp/review-apporo/apporo-site-demo /opt/apporo-site-demo; \
+      chmod 755 /opt/apporo-site-demo/seed-review-site.sh; \
+      node -e 'import(process.argv[1]).then((m) => { if (typeof m.prepareSiteReview !== "function") process.exit(1); })' /opt/apporo-toolkit/site-lib.mjs; \
+      test "$APPORO_SITE_LIB" = /opt/apporo-toolkit/site-lib.mjs; \
+      test "$REVIEW_SITE_WORKSPACE" = /workspace/apporo-site-demo; \
+    else \
+      test -z "$REVIEW_SITE_WORKSPACE"; \
+    fi; \
+    rm -rf /tmp/review-apporo; \
+    sdk="$(cd "$(dirname "$(cat /etc/paseo-server-entry)")/../.." && node -p 'require.resolve("@agentclientprotocol/sdk")')"; \
+    test -f "$sdk"; printf '%s\n' "$sdk" > /etc/review-acp-sdk-path
+
+WORKDIR /workspace
+VOLUME ["/home/paseo"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/opt/review-demo/review-demo-entrypoint.sh"]
