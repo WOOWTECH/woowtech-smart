@@ -138,8 +138,9 @@ jobs:
             npm pack --workspace=@getpaseo/$ws --pack-destination "$CTX/packs" --ignore-scripts >/dev/null
           done
           [ "$(ls "$CTX"/packs/*.tgz | wc -l)" -eq 7 ]
-          tar -tzf "$CTX"/packs/getpaseo-server-*.tgz | grep -q '^package/dist/scripts/supervisor-entrypoint.js$'
-          tar -xOzf "$CTX"/packs/getpaseo-protocol-*.tgz package/dist/brand-values.js | grep -q "BRAND_ID = \"$BRAND\""
+          # grep without -q: with pipefail, grep -q exiting early makes tar fail on SIGPIPE ("stdout: write error").
+          tar -tzf "$CTX"/packs/getpaseo-server-*.tgz | grep -x 'package/dist/scripts/supervisor-entrypoint.js' >/dev/null
+          tar -xOzf "$CTX"/packs/getpaseo-protocol-*.tgz package/dist/brand-values.js | grep "BRAND_ID = \"$BRAND\""
           ls -l "$CTX/packs" | tee "$OUT/packs.txt"
 
       - name: Assemble the image context (stand-ins for review/ and apporo/)
@@ -232,10 +233,10 @@ jobs:
       - name: Summary
         if: ${{ always() }}
         run: |
-          set -uo pipefail
+          set +e
           size=$(cat "$OUT/image-size-bytes.txt" 2>/dev/null || echo 0)
           smoke=$(tail -1 "$OUT/smoke.txt" 2>/dev/null || echo "not run")
-          acp=$(sed -n 's/^INFO acp-path-differs //p' "$OUT/smoke.txt" 2>/dev/null)
+          acp=$(sed -n 's/^INFO acp-path-differs //p' "$OUT/smoke.txt" 2>/dev/null || true)
           boot=$(head -1 "$OUT/boot.txt" 2>/dev/null || echo "not run")
           node -e 'const [brand,runner,src,size,smoke,acp,boot]=process.argv.slice(1);console.log(JSON.stringify({brand,runner,source:src,imageSizeBytes:Number(size),imageSizeMiB:Math.round(Number(size)/1048576),smoke,acpPathDiffers:acp||null,boot},null,2))' \
             "$BRAND" "${{ matrix.runner }}" "$(cat "$OUT/source.txt" 2>/dev/null)" "$size" "$smoke" "$acp" "$boot" | tee "$OUT/result.json"
