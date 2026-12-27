@@ -206,6 +206,20 @@ appId: ${APP_ID}
             - waitForAnimationToEnd:
                 timeout: 5000
       - assertVisible: "^[0-9]+ ?(tasks|個任務)$"
+      # The count shows before the cards' agent state lands; until then the action buttons are
+      # drawn faded and Stop and the plan-steps chip are missing. Wait for both, then let the
+      # buttons finish fading in.
+      - extendedWaitUntil:
+          visible:
+            id: task-card-stop
+          timeout: 30000
+      # The chip can sit inside a labelled pressable, so match it loosely and never fail on it.
+      - extendedWaitUntil:
+          visible: ".*[0-9]+ ?(plan steps?|項計畫).*"
+          timeout: 30000
+          optional: true
+      - assertVisible:
+          id: task-card-stop
       - waitForAnimationToEnd:
           timeout: 8000
       - takeScreenshot: 10-tasks
