@@ -66,9 +66,13 @@ test.describe("Settings → Notifications and OS notification filtering", () => 
       await test.step("renders Settings → Notifications with expected out-of-the-box defaults", async () => {
         await expectDefaultNotificationSettings(page);
         // woowtech smart: the daemon ships Better Paseo built in, so the plugin list starts with
-        // it instead of upstream's empty-list hint.
+        // it instead of upstream's empty-list hint. It is listed as the Tasks board, never by
+        // upstream's plugin name or id.
         await expect(page.getByTestId("notifications-plugins-empty")).toHaveCount(0);
-        await expect(page.getByRole("switch", { name: /^better.?paseo$/i })).toBeChecked();
+        await expect(page.getByRole("switch", { name: "Tasks board", exact: true })).toBeChecked();
+        await expect(
+          page.getByTestId("notifications-plugins-card").getByText(/better.?paseo/i),
+        ).toHaveCount(0);
       });
 
       // woowtech smart: every event is on by default (owner 2026-11-28), finished turns included.

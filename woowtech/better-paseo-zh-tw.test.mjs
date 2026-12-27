@@ -93,7 +93,8 @@ const MAINLAND_TERMS = {
 };
 
 const LITERAL = /"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`|'(?:[^'\\\n]|\\.)*'/g;
-const BLOCK_START = /^\s*("zh-TW"\s*:\s*\{|(export\s+)?const\s+(zhTW|zhTw|ZH_TW)\b[^=]*=\s*\{)/;
+const BLOCK_START =
+  /^\s*("zh-TW"\s*:\s*\{|(export\s+)?const\s+(\w+_)?(zhTW|zhTw|ZH_TW)\b[^=]*=\s*\{)/;
 const INLINE = /"zh-TW"\s*\?\s*("(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`)/g;
 // Upstream's product name as a word, except the plugin's own name and references to upstream.
 const PRODUCT_NAME = /(?<![A-Za-z])(?<!Better )Paseo(?![A-Za-z])(?! 上游)/;
@@ -128,8 +129,13 @@ function traditionalStrings() {
         if (depth <= 0) inBlock = false;
         return;
       }
-      for (const match of line.matchAll(INLINE)) found.push({ where, text: match[1].slice(1, -1) });
     });
+    // A ternary's zh-TW branch, also when `? "…"` starts the next line.
+    const source = lines.join("\n");
+    for (const match of source.matchAll(INLINE)) {
+      const line = source.slice(0, match.index).split("\n").length;
+      found.push({ where: `${name}:${line}`, text: match[1].slice(1, -1) });
+    }
   }
   return found;
 }
@@ -137,6 +143,29 @@ function traditionalStrings() {
 test("the plugin's Traditional Chinese strings are found", () => {
   // Guards the scanner itself: an empty result would let every check below pass.
   assert.ok(traditionalStrings().length > 500);
+});
+
+// Characters only Simplified Chinese writes; a zh-TW string with one fell back to the zh table
+// (拒绝 and 实施 on the plan card's buttons).
+const SIMPLIFIED_ONLY = new Set(
+  "绝实计设务执认证这个为时间关开显项则数据网络连请输删编辑选择帮复发报们说对会来还没让给进过动应该从页问题无将与统机码错误话读写线载态图样种类备闭启运结览签标级两东车门见长产业专单响头优储转换历现记录观视觉听讯论议许试调详细终组织经总资质账户订购买卖费价钱银钟铁锁链阅闻队阶际随隐难双驱验义乐习书乱亚仅众伤体侦创别办劳势区医协却厂厅压参变叙叠号后吗启员响团园围场坏块坚声处够夺奋奖妈学宁宝审宽宾对寻导寿尝层属岁币师帐带帮广庆库应废异弃张弹强归当录彻忆忧怀总恶恼悬惊惯戏战执扩扫扬扰护报担拟择挂挡挤挥损换据摄摆摇撑敌数断旧显晓暂术杀杂权条极构枪标样档桥梦检楼欢残毁气汇汉没测济浏浓涂润渐湾满滤滚灭灯灵灾点炼烂烟烦热爱犹独猎献环电画疗盖盘着确碍礼离种积称稳穷竞笔简类粮紧纠红约级纪纯纲纳纵纷纸线练组细织终经绑结绕绘给络统继续维综绿缓编缘缩网罗罚职联肤胜脑脚脸节苏药获营蓝虑虽补装见观规视览觉触计订认讨让训议讯记讲许论设访证评识诉词译试话询该详语误说请读课谁调谈谢谱负责败账货质贴贵费资赖赛赞赢赶跃践车轨转轮软轻载较辅辆输边达过运还进远违连迟适选递逻邮针钟钮钱铃链销锁错键镜长门闪闭问闲间闹阅阔阳阴阵阶际陆险随难须项顺顾预领频题颜额风飞饭馆驱验鸡麦黄齐",
+);
+
+test("Better Paseo's Traditional Chinese has no Simplified characters", () => {
+  const offending = traditionalStrings().flatMap(({ where, text }) => {
+    const found = [...new Set([...text].filter((char) => SIMPLIFIED_ONLY.has(char)))];
+    return found.length > 0 ? [`${where}: ${found.join("")} in ${text.slice(0, 40)}`] : [];
+  });
+  assert.deepEqual(offending, []);
+});
+
+test("Better Paseo's plan card buttons use the app's Traditional Chinese words", () => {
+  const actions = readFileSync(clientRoot + "tasks/actions/index.ts", "utf8");
+  assert.match(
+    actions,
+    /const ACTION_ZH_TW: Record<string, string> = \{ Reject: "拒絕", Dismiss: "拒絕", Implement: "實作" \};/,
+  );
+  assert.match(actions, /if \(language === "zh-TW"\) \{[\s\S]*?ACTION_ZH_TW\[label\]/);
 });
 
 test("Better Paseo's Traditional Chinese uses Taiwan wording", () => {

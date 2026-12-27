@@ -229,3 +229,50 @@ appId: ${APP_ID}
       - assertNotVisible:
           id: phone-stat-done
       - takeScreenshot: ios-tasks-link-redirects
+# Settings > Notifications. Android lists the built-in plugin by the app's name for its feature,
+# not upstream's id; iOS has no plugin section and its master switch hint does not name plugins
+# (woowtech/ios-plugin-client-code.test.mjs).
+- openLink: ${NOTIFICATIONS_URL}
+- tapOn:
+    text: Open
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: notifications-master-switch
+    timeout: 30000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible:
+          id: notifications-master-hint
+          text: "Receive notifications from agents, terminals, and plugins on this device"
+      - scrollUntilVisible:
+          element:
+            id: notifications-plugin-switch-better-paseo
+          direction: DOWN
+          timeout: 30000
+      - assertVisible: "Tasks board"
+      - assertNotVisible: "better-paseo"
+      - assertNotVisible: "Better Paseo"
+      - takeScreenshot: notifications-plugin-names
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible:
+          id: notifications-master-hint
+          text: "Receive notifications from agents and terminals on this device"
+      - scrollUntilVisible:
+          element:
+            id: notifications-event-terminalFinished-switch
+          direction: DOWN
+          timeout: 15000
+      - scroll
+      - scroll
+      - assertNotVisible:
+          id: notifications-plugins-section
+      - assertNotVisible:
+          id: notifications-plugins-enabled-switch
+      - assertNotVisible: "Plugins"
+      - takeScreenshot: ios-notifications-without-plugins

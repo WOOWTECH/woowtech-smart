@@ -39,6 +39,7 @@ const FLOW_CHECKS = {
     "devices and plugin gallery",
     "built-in Tasks settings",
     "native Tasks lane selection",
+    "notification settings name the Tasks board",
   ],
   "chat-native.yaml": [
     "direct host connection",
@@ -57,6 +58,7 @@ const IOS_SETTINGS_CHECKS = {
   "devices and plugin gallery": "devices; no plugin section on iOS",
   "built-in Tasks settings": "plugin settings link opens the daemon page on iOS",
   "native Tasks lane selection": "plugin surface link opens the daemon page on iOS",
+  "notification settings name the Tasks board": "notifications; no plugin section on iOS",
 };
 const evidence = process.env.EVIDENCE;
 const appId = process.env.APP_ID;
@@ -117,6 +119,8 @@ try {
       `PLUGIN_SETTINGS_URL=${appliedBrand().scheme}:///settings/hosts/${host.serverId}/plugins/better-paseo/chat-presentation`,
       "-e",
       `TASKS_URL=${appliedBrand().scheme}:///h/${host.serverId}/plugin/better-paseo/surface/tasks`,
+      "-e",
+      `NOTIFICATIONS_URL=${appliedBrand().scheme}:///settings/notifications`,
       ...(mockAgent
         ? [
             "-e",

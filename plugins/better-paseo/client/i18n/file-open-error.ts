@@ -63,7 +63,7 @@ export function fileOpenError(
   const app = result.errorApp ? names[result.errorApp] : "";
   if (result.errorKind === "editor_unavailable")
     return language === "zh-TW"
-      ? `${app} 未安裝或其命令不在 PATH 中`
+      ? `${app} 未安裝或其指令不在 PATH 中`
       : `${app} 未安装或其命令不在 PATH 中`;
   const exit = detail.match(
     /^Failed to open (?:path|file with \w+) \(exit (\d+)\)(?:: ([\s\S]+))?$/,
