@@ -75,6 +75,7 @@ cleanup() {
     timeout 10 adb reverse --remove-all >/dev/null 2>&1
     kill "$EMULATOR_PID" 2>/dev/null
   fi
+  P provider ls --json > "$EVIDENCE/host-providers-end.json" 2>&1
   docker logs review-e2e > "$EVIDENCE/host-container.log" 2>&1
   docker exec review-e2e cat /home/paseo/.paseo/daemon.log > "$EVIDENCE/daemon.log" 2>/dev/null
   docker rm -f review-e2e >/dev/null 2>&1

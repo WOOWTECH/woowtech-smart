@@ -12,27 +12,37 @@ appId: ${APP_ID}
       id: combined-model-selector
     timeout: 60000
 # A new chat starts with no model ("Select model"): pick the Demo Agent, as a reviewer would.
+# On a phone the picker opens on the agent controls (Model row); the provider list is one level down.
 - tapOn:
     id: combined-model-selector
 - extendedWaitUntil:
     visible:
-      id: "model-provider-demo|model-row-demo-.*"
+      id: agent-controls-model
     timeout: 30000
+- tapOn:
+    id: agent-controls-model
+- scrollUntilVisible:
+    element:
+      id: model-provider-demo
+    direction: DOWN
+    timeout: 30000
+    centerElement: false
+- tapOn:
+    id: model-provider-demo
+# The provider stays "loading" until the host has probed it; then its (default) model row shows.
+- extendedWaitUntil:
+    visible:
+      id: "model-row-demo-.*"
+    timeout: 90000
+- tapOn:
+    id: "model-row-demo-.*"
+    index: 0
 - runFlow:
     when:
       visible:
-        id: model-provider-demo
+        id: agent-controls-model-sheet
     commands:
-      - tapOn:
-          id: model-provider-demo
-- runFlow:
-    when:
-      visible:
-        id: "model-row-demo-.*"
-    commands:
-      - tapOn:
-          id: "model-row-demo-.*"
-          index: 0
+      - tapOn: "Close"
 - extendedWaitUntil:
     notVisible:
       id: composer-error
