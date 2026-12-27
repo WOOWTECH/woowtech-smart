@@ -8,9 +8,39 @@ appId: ${APP_ID}
 - tapOn:
     id: workspace-tab-switcher-new-agent
 - extendedWaitUntil:
-    visible: "(Message agent.*|Message, @files, /commands)"
+    visible:
+      id: combined-model-selector
     timeout: 60000
-- takeScreenshot: 05-new-chat
+# A new chat starts with no model ("Select model"): pick the Demo Agent, as a reviewer would.
+- tapOn:
+    id: combined-model-selector
+- extendedWaitUntil:
+    visible:
+      id: "model-provider-demo|model-row-demo-.*"
+    timeout: 30000
+- runFlow:
+    when:
+      visible:
+        id: model-provider-demo
+    commands:
+      - tapOn:
+          id: model-provider-demo
+- runFlow:
+    when:
+      visible:
+        id: "model-row-demo-.*"
+    commands:
+      - tapOn:
+          id: "model-row-demo-.*"
+          index: 0
+- extendedWaitUntil:
+    notVisible:
+      id: composer-error
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "(Message agent.*|Message, @files, /commands)"
+    timeout: 30000
+- takeScreenshot: 05-new-chat-demo-agent-selected
 - tapOn: "(Message agent.*|Message, @files, /commands)"
 - inputText: ${CHAT_PROMPT}
 - extendedWaitUntil:

@@ -29,7 +29,7 @@ SECRET="$RUNNER_TEMP/e2e-secret"
 mkdir -p "$EVIDENCE/steps" "$EVIDENCE/screenshots"
 rm -rf "$SECRET"; mkdir -m 700 "$SECRET"
 STEPS="$EVIDENCE/steps.tsv"; : > "$STEPS"
-RELAY_PID=""; EMULATOR_PID=""
+RELAY_PID=""; EMULATOR_PID=""; LOGCAT_PID=""
 export DEVICE_ID=emulator-5554 ANDROID_SERIAL=emulator-5554
 
 step() { # step <name> <pass|fail|skipped> [note]; the file is the state (seed_live runs in a subshell)
@@ -65,8 +65,13 @@ scrub_and_check() {
 
 cleanup() {
   set +e
+  if [ -n "$LOGCAT_PID" ]; then
+    kill "$LOGCAT_PID" 2>/dev/null
+    grep -v ' I Maestro ' "$RUNNER_TEMP/review-e2e-logcat.raw" > "$EVIDENCE/android-logcat.txt" 2>/dev/null
+    rm -f "$RUNNER_TEMP/review-e2e-logcat.raw"
+  fi
   if [ -n "$EMULATOR_PID" ]; then
-    timeout 20 adb logcat -d > "$EVIDENCE/android-logcat.txt" 2>&1
+    [ -s "$EVIDENCE/android-logcat.txt" ] || timeout 20 adb logcat -d > "$EVIDENCE/android-logcat.txt" 2>&1
     timeout 10 adb reverse --remove-all >/dev/null 2>&1
     kill "$EMULATOR_PID" 2>/dev/null
   fi
@@ -117,6 +122,14 @@ maestro_step() { # maestro_step <flow basename> [-e K=V ...]
   done
   if [ "$flow" = 02-pair.yaml ]; then
     find "$dir" -type f \( -name '*.png' -o -name '*hierarchy*' \) -delete
+    if [ "$rc" != 0 ]; then
+      # What was on screen, without any of its text: resource ids, enabled/focused, text lengths only.
+      timeout 120 maestro --device "$DEVICE_ID" hierarchy 2>/dev/null | node -e '
+        let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const i=s.indexOf("{");if(i<0)return;const out=[];
+        (function w(n,d){const a=n.attributes||{};const id=a["resource-id"]||"";const t=(a.text||"").length,x=(a.accessibilityText||"").length;
+          if(id||t||x)out.push(" ".repeat(d)+(id||"-")+" text="+t+" a11y="+x+(a.enabled==="false"?" DISABLED":"")+(a.focused==="true"?" focused":""));
+          (n.children||[]).forEach(c=>w(c,d+1))})(JSON.parse(s.slice(i)),0);console.log(out.join("\n"))})' > "$dir/ids-on-failure.txt" 2>/dev/null || true
+    fi
   else
     find "$dir" -type f -name '0[0-9]-*.png' -exec cp {} "$EVIDENCE/screenshots/" \;
     if [ "$rc" != 0 ]; then
@@ -260,6 +273,9 @@ if ok_so_far; then
   # The app reaches the relay (only the relay: no route to the host's 6767) through the emulator's loopback.
   timeout 15 adb reverse "tcp:$RELAY_PORT" "tcp:$RELAY_PORT" >/dev/null || step adb-reverse fail
   timeout 15 adb logcat -c || true
+  # Kept from here on (Maestro floods the ring buffer); filtered and scrubbed into the evidence at the end.
+  adb logcat -v threadtime > "$RUNNER_TEMP/review-e2e-logcat.raw" 2>&1 &
+  LOGCAT_PID=$!
 fi
 
 # ---- 6. the app: welcome, pair, seeded chat, approve, new chat ----
@@ -269,7 +285,11 @@ fi
 if ok_so_far; then
   # The link goes to the app only, as a VIEW intent on the brand's scheme. am's output names the
   # intent's data, so it is discarded; the device shell gets the link inside single quotes ('#').
-  if timeout 60 adb shell "am start -W -a android.intent.action.VIEW -d '$(cat "$SECRET/link")' $APP_ID" >/dev/null 2>&1; then
+  if timeout 60 adb shell "am start -W -a android.intent.action.VIEW -d '$(cat "$SECRET/link")' $APP_ID" > "$SECRET/am.txt" 2>&1; then
+    # Only am's status lines (the Intent line names the link) and the resumed activity, for the record.
+    grep -E '^(Status|LaunchState|Activity|TotalTime|WaitTime|Complete|Warning|Error)' "$SECRET/am.txt" | grep -v 'dat=' > "$EVIDENCE/pair-am-start.txt"
+    sleep 3
+    timeout 15 adb shell dumpsys activity activities 2>/dev/null | grep -E 'ResumedActivity' | grep -v 'dat=' >> "$EVIDENCE/pair-am-start.txt"
     if maestro_step 02-pair.yaml; then step pair pass "host confirmed in the app, welcome screen gone"; else step pair fail; fi
   else
     step pair fail "am start failed"
