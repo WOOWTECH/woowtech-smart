@@ -92,6 +92,9 @@ jobs:
       NATIVE_FLOW: ${{ inputs.flow || 'settings' }}
       # The hosted iPad simulator can take minutes to start Maestro's XCUITest driver.
       MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
+      # The iPad build exposes the History row's title and badge to XCUITest, so run-native.mjs
+      # can measure them (agent-list.tsx). Bundled in at build time; layout is unchanged.
+      EXPO_PUBLIC_WOOWTECH_LAYOUT_PROBES: ${{ matrix.platform == 'ios' && inputs.ios_device == 'ipad' && '1' || '' }}
     steps:
       - name: Select controlled retry case
         env:
@@ -143,6 +146,40 @@ jobs:
           printf '%s\n' "$APP_VARIANT" > "$EVIDENCE/variant.txt"
           git rev-parse HEAD > "$EVIDENCE/source.txt"
           printf '%s\n' "$WOOWTECH_BRAND" > "$EVIDENCE/brand.txt"
+      - name: Write the development Firebase file
+        # woowtech's development app only: run-native.mjs then checks that the app registers its FCM
+        # token with the host. The store app's package id is not in this Firebase project, and
+        # Apporo has none. The file stays in RUNNER_TEMP, outside the uploaded evidence.
+        if: matrix.brand == 'woowtech' && env.APP_VARIANT == 'development' && ((matrix.platform == 'android' && inputs.android_apk_run_id == '') || (matrix.platform == 'ios' && inputs.ios_app_run_id == ''))
+        env:
+          FIREBASE_FILE: ${{ matrix.platform == 'android' && secrets.WOOWTECH_FIREBASE_ANDROID_DEBUG || secrets.WOOWTECH_FIREBASE_IOS_DEBUG }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          if [[ -z "$FIREBASE_FILE" ]]; then
+            echo "::warning::The repository secrets hold no development Firebase file for $PLATFORM"
+            echo "NATIVE_FIREBASE_CONFIG=missing" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          mkdir -m 700 "$RUNNER_TEMP/firebase"
+          if [[ "$PLATFORM" == android ]]; then
+            FILE="$RUNNER_TEMP/firebase/google-services.json"
+            (umask 077 && base64 --decode <<< "$FIREBASE_FILE" > "$FILE")
+            # Only the development app's client, so no other app's settings get into the build.
+            node -e '
+              const { client } = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+              const ids = client.map((entry) => entry.client_info.android_client_info.package_name);
+              if (ids.length !== 1 || ids[0] !== process.env.APP_ID) process.exit(1);
+            ' "$FILE"
+            echo "GOOGLE_SERVICES_FILE_DEBUG=$FILE" >> "$GITHUB_ENV"
+          else
+            FILE="$RUNNER_TEMP/firebase/GoogleService-Info.plist"
+            (umask 077 && base64 --decode <<< "$FIREBASE_FILE" > "$FILE")
+            plutil -lint -s "$FILE"
+            [[ "$(/usr/libexec/PlistBuddy -c 'Print :BUNDLE_ID' "$FILE")" == "$APP_ID" ]]
+            echo "GOOGLE_SERVICE_INFO_PLIST_DEBUG=$FILE" >> "$GITHUB_ENV"
+          fi
+          stat -c '%a %n' "$FILE" 2>/dev/null || stat -f '%Lp %N' "$FILE"
+          echo "NATIVE_FIREBASE_CONFIG=debug" >> "$GITHUB_ENV"
       - name: Check the native runner before building
         run: node --import tsx packages/app/maestro/ci/run-native.mjs --check
       - run: npm run build:app-deps
@@ -262,6 +299,8 @@ jobs:
           timeout 120 adb install "$APK_PATH"
           timeout 15 adb shell pm list packages > "$EVIDENCE/installed-packages.txt"
           grep -qx "package:$APP_ID" <(tr -d '\r' < "$EVIDENCE/installed-packages.txt")
+          # The app asks Firebase for its push token only once it may notify (Android 13+).
+          timeout 15 adb shell pm grant "$APP_ID" android.permission.POST_NOTIFICATIONS || true
           timeout 15 adb logcat -c
           if [[ -n "${MAESTRO_RETRY_CASE:-}" ]]; then export RETRY_TEST_DEVICE_OWNED=1; fi
           if [[ "$NATIVE_FLOW" == chat ]]; then export MAESTRO_FLOW=chat-native.yaml SEED_MOCK_AGENT=1; fi

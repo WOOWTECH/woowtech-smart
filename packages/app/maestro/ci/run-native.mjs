@@ -1,5 +1,7 @@
 import { execFile } from "node:child_process";
-import { copyFile, mkdtemp, mkdir, writeFile, statfs } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { copyFile, mkdtemp, mkdir, readFile, writeFile, statfs } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -58,6 +60,8 @@ const FLOW_CHECKS = {
     "History pending badge clear of the title",
   ],
 };
+// woowtech smart push: the check result.json lists once the host holds this app's FCM token.
+const PUSH_CHECK = "FCM token registered with the host";
 const IOS_SETTINGS_CHECKS = {
   "devices and plugin gallery": "devices; no plugin section on iOS",
   "built-in Tasks settings": "plugin settings link opens the daemon page on iOS",
@@ -83,7 +87,15 @@ if (retryCase) {
 }
 // The shared fixture uses this only to configure browser CORS; this native run has no Metro.
 process.env.E2E_METRO_PORT = "8081";
-const host = await startIsolatedHostDaemon("native-parity-host");
+// woowtech smart push: pushes go to a local stand-in for WoowTech's relay, never the real one.
+const pushPlan = pushCheckPlan();
+const relay = await startRelayStandIn();
+const host = await startIsolatedHostDaemon("native-parity-host", {
+  environment: { WOOWTECH_PUSH_RELAY_URL: relay.url },
+}).catch(async (error) => {
+  await relay.close();
+  throw error;
+});
 const gate = retryCase
   ? await startFaultGate({ targetPort: host.port }).catch(async (error) => {
       await host.close();
@@ -99,6 +111,8 @@ let measured = null;
 let reverseCreated = false;
 let mockAgent = null;
 let pendingAgent = null;
+let passedMaestro = false;
+let push = { ...pushPlan, status: pushPlan.skip ? "skipped" : "not-checked" };
 try {
   if (process.env.SEED_PROJECT === "1") await seedProject(host.port);
   if (seedMockAgent) mockAgent = await seedChatAgent(host.port);
@@ -155,17 +169,29 @@ try {
       maxBuffer: 16 * 1024 * 1024,
     });
     await writeFile(path.join(evidence, "maestro.log"), stdout + stderr);
+    passedMaestro = true;
     if (ipadLayout) {
       measured = await measureIpadLayout();
-      await runIpadHistoryFlow();
+      measured.history = await runIpadHistoryFlow();
+    }
+    if (!pushPlan.skip) {
+      push = await verifyPushRegistration(pushPlan);
+      if (pushPlan.required && push.status !== "registered") {
+        throw new Error(`PUSH_TOKEN_NOT_REGISTERED: ${push.status}; see result.json push`);
+      }
     }
     passed = true;
   }
 } catch (error) {
-  await writeFile(
-    path.join(evidence, "maestro.log"),
-    `${error.stdout ?? ""}${error.stderr ?? ""}\n${error}`,
-  );
+  // A check after Maestro passed (layout, push) keeps Maestro's log and reports beside it.
+  if (error.stdout !== undefined || error.stderr !== undefined || !passedMaestro) {
+    await writeFile(
+      path.join(evidence, "maestro.log"),
+      `${error.stdout ?? ""}${error.stderr ?? ""}\n${error}`,
+    );
+  } else {
+    await writeFile(path.join(evidence, "runner-error.txt"), `${error.stack ?? error}\n`);
+  }
   throw error;
 } finally {
   try {
@@ -176,6 +202,7 @@ try {
       if (!retryCase && platform === "ios" && flow === "settings-native.yaml") {
         checks = checks.map((check) => IOS_SETTINGS_CHECKS[check] ?? check);
       }
+      if (push.status === "registered") checks = [...checks, PUSH_CHECK];
     }
     await writeFile(
       path.join(evidence, "result.json"),
@@ -191,6 +218,7 @@ try {
           flow: retryCase ? `settings-retry-${retryCase}` : flow,
           checks,
           measured,
+          push,
           hostSource: process.env.GITHUB_SHA,
         },
         null,
@@ -213,6 +241,7 @@ try {
       if (gate) await gate.close();
     } finally {
       await host.close();
+      await relay.close();
     }
   }
 }
@@ -357,13 +386,86 @@ async function runIpadHistoryFlow() {
     );
     throw error;
   }
-  const hierarchy = await execute(
+  // The row is still on screen: measure the badge against the title in the view hierarchy.
+  const { stdout: hierarchy } = await execute(
     "maestro",
     [...(process.env.DEVICE_ID ? ["--device", process.env.DEVICE_ID] : []), "hierarchy"],
     { cwd: outputDir, maxBuffer: 64 * 1024 * 1024 },
-  ).catch(() => null);
-  if (hierarchy)
-    await writeFile(path.join(outputDir, "ipad-history-hierarchy.json"), hierarchy.stdout);
+  );
+  await writeFile(path.join(outputDir, "ipad-history-hierarchy.json"), hierarchy);
+  const result = measureHistoryBadge(JSON.parse(hierarchy.slice(hierarchy.indexOf("{"))));
+  await writeFile(
+    path.join(outputDir, "ipad-history-checks.json"),
+    JSON.stringify(result, null, 2),
+  );
+  if (!result.measurable) {
+    throw new Error(`History badge or title not in the view hierarchy: ${JSON.stringify(result)}`);
+  }
+  if (!result.clear) throw new Error(`History badge overlaps the title: ${JSON.stringify(result)}`);
+  return result;
+}
+
+/** The first node `matches(attributes)` accepts, with its bounds, from Maestro's view hierarchy. */
+function findNode(node, matches) {
+  const attributes = node.attributes ?? {};
+  const bounds = /\[(-?[\d.]+),(-?[\d.]+)\]\[(-?[\d.]+),(-?[\d.]+)\]/.exec(attributes.bounds ?? "");
+  if (bounds && matches(attributes)) {
+    const [x1, y1, x2, y2] = bounds.slice(1).map(Number);
+    const id = attributes["resource-id"] ?? attributes.identifier ?? "";
+    const text = attributes.text || attributes.accessibilityText || "";
+    return { id, text, x1, y1, x2, y2, width: x2 - x1, height: y2 - y1 };
+  }
+  for (const child of node.children ?? []) {
+    const found = findNode(child, matches);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** Overlap and gaps of two boxes; they overlap only where both the widths and heights do. */
+function compareBoxes(a, b) {
+  const overlapWidth = Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1);
+  const overlapHeight = Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1);
+  return {
+    overlapWidth,
+    overlapHeight,
+    overlaps: overlapWidth > 0 && overlapHeight > 0,
+  };
+}
+
+/**
+ * The "1 pending" badge once covered the History row's title on the iPad. Measures the title
+ * text's frame against the badge box and the badge's own text, so a badge drawn over the title
+ * fails. Nothing found, or an empty box, is not measured and fails too.
+ */
+function measureHistoryBadge(tree) {
+  const idOf = (attributes) => attributes["resource-id"] ?? attributes.identifier ?? "";
+  const textOf = (attributes) => attributes.text || attributes.accessibilityText || "";
+  const row = findNode(tree, (a) =>
+    /^agent-row-(?!title-|badges-|workspace-|project-|branch-)/.test(idOf(a)),
+  );
+  const title = findNode(tree, (a) => idOf(a).startsWith("agent-row-title-"));
+  const badges = findNode(tree, (a) => idOf(a).startsWith("agent-row-badges-"));
+  const pendingText = findNode(
+    tree,
+    (a) => /^1 pending$/.test(textOf(a).trim()) && !idOf(a).startsWith("agent-row-"),
+  );
+  const boxes = [title, badges, pendingText];
+  const measurable = boxes.every((box) => box && box.width > 0 && box.height > 0);
+  const result = { measurable, clear: false, elements: { row, title, badges, pendingText } };
+  if (!measurable) return result;
+  result.titleVsBadges = compareBoxes(title, badges);
+  result.titleVsPendingText = compareBoxes(title, pendingText);
+  result.pendingTextInsideBadges =
+    pendingText.x1 >= badges.x1 - 1 &&
+    pendingText.x2 <= badges.x2 + 1 &&
+    pendingText.y1 >= badges.y1 - 1 &&
+    pendingText.y2 <= badges.y2 + 1;
+  result.clear =
+    !result.titleVsBadges.overlaps &&
+    !result.titleVsPendingText.overlaps &&
+    result.pendingTextInsideBadges;
+  return result;
 }
 
 /** Registers a small demo project, so the sidebar shows a project row with its plus. */
@@ -438,5 +540,212 @@ async function measureIpadLayout() {
     throw new Error(`Home tiles do not share a row: ${JSON.stringify(result)}`);
   if (result.plusWidthPoints < 31)
     throw new Error(`Sidebar plus is not touch-sized: ${JSON.stringify(result)}`);
+  return result;
+}
+
+/**
+ * woowtech smart push: whether this run checks that the app registers its FCM token with the host.
+ * Only woowtech's development app has a development Firebase project, which the workflow writes
+ * for a candidate it builds. The production app is the store's package id, which that project
+ * does not know, and Apporo has no development project. iOS simulators get no APNs token from an
+ * unsigned build, so iOS only records what it saw. Android requires the token.
+ */
+function pushCheckPlan() {
+  const brand = process.env.WOOWTECH_BRAND ?? "woowtech";
+  const appVariant = process.env.APP_VARIANT ?? "development";
+  const firebase = process.env.NATIVE_FIREBASE_CONFIG ?? "none";
+  const reused = Boolean(process.env.CANDIDATE_RUN_ID);
+  const base = { check: PUSH_CHECK, brand, appVariant, firebase };
+  if (retryCase) return { ...base, skip: true, required: false, reason: "retry validation run" };
+  if (brand !== "woowtech") {
+    return {
+      ...base,
+      skip: true,
+      required: false,
+      reason: "Apporo has no development Firebase project",
+    };
+  }
+  if (appVariant !== "development") {
+    return {
+      ...base,
+      skip: true,
+      required: false,
+      reason: "the development Firebase project does not know the store package id",
+    };
+  }
+  if (platform === "ios") {
+    return {
+      ...base,
+      skip: false,
+      required: false,
+      reason: "iOS simulator: recorded, not required",
+    };
+  }
+  if (reused) {
+    return {
+      ...base,
+      skip: false,
+      required: false,
+      reason: "reused candidate: recorded, not required",
+    };
+  }
+  return {
+    ...base,
+    skip: false,
+    required: true,
+    reason: "Android development build with Firebase",
+  };
+}
+
+/** A local stand-in for WoowTech's push relay: answers 201 and counts the pushes, never the tokens. */
+async function startRelayStandIn() {
+  const pushes = [];
+  const server = createServer((request, response) => {
+    const chunks = [];
+    request.on("data", (chunk) => chunks.push(chunk));
+    request.on("end", () => {
+      let fields = [];
+      let reason = null;
+      try {
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        fields = Object.keys(body).sort();
+        reason = typeof body.data?.reason === "string" ? body.data.reason : null;
+      } catch {
+        fields = ["unparsable"];
+      }
+      pushes.push({ at: new Date().toISOString(), method: request.method, fields, reason });
+      response.writeHead(201, { "content-type": "application/json" });
+      response.end("{}");
+    });
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  return {
+    url: `http://127.0.0.1:${server.address().port}/notify`,
+    pushes,
+    close: () => new Promise((resolve) => server.close(() => resolve())),
+  };
+}
+
+/** Long token-like runs (an FCM or APNs token) never reach result.json. */
+function redact(line) {
+  return line.replace(/[A-Za-z0-9_\-:]{60,}/g, "<redacted>").slice(0, 300);
+}
+
+/** The host's registered woowtech push tokens ("wsp1:<locale>:<FCM token>"), described, not shown. */
+async function readRegisteredPushTokens() {
+  const raw = await readFile(path.join(host.paseoHome, "push-tokens.json"), "utf8").catch(
+    () => null,
+  );
+  if (!raw) return [];
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  const entries = Array.isArray(parsed.subscriptions)
+    ? parsed.subscriptions.map((entry) => entry?.token)
+    : Array.isArray(parsed.tokens)
+      ? parsed.tokens
+      : [];
+  return entries
+    .filter((token) => typeof token === "string")
+    .map((token) => {
+      const match = /^wsp1:(zh-TW|en):(.+)$/.exec(token.trim());
+      if (!match) return { kind: "other", length: token.length };
+      const fcm = match[2];
+      return {
+        kind: "wsp1",
+        locale: match[1],
+        fcmTokenLength: fcm.length,
+        fcmTokenLooksValid: fcm.length >= 100 && fcm.includes(":"),
+        fcmTokenSha256Prefix: createHash("sha256").update(fcm).digest("hex").slice(0, 8),
+      };
+    });
+}
+
+/** What the device logged about Firebase and push tokens, redacted. */
+async function readDevicePushLog() {
+  if (platform === "android") {
+    const { stdout } = await execute("adb", [...adbDeviceArgs(), "logcat", "-d"], {
+      timeout: 30_000,
+      maxBuffer: 64 * 1024 * 1024,
+    }).catch((error) => ({ stdout: error.stdout ?? "" }));
+    const lines = stdout.split("\n");
+    const pick = (pattern) => lines.filter((line) => pattern.test(line));
+    return {
+      source: "adb logcat",
+      firebaseNotInitialized: pick(/Default FirebaseApp is not initialized/).length,
+      firebaseInitialized: pick(/FirebaseApp initialization successful|FirebaseInitProvider/)
+        .length,
+      pushWarnings: pick(/\[PushNotifications\]/)
+        .slice(0, 10)
+        .map(redact),
+      fcmLines: pick(/FirebaseMessaging|FCM|fcm/)
+        .slice(0, 10)
+        .map(redact),
+    };
+  }
+  if (!process.env.DEVICE_ID) return { source: "none" };
+  const { stdout } = await execute(
+    "xcrun",
+    [
+      "simctl",
+      "spawn",
+      process.env.DEVICE_ID,
+      "log",
+      "show",
+      "--last",
+      "30m",
+      "--style",
+      "compact",
+      "--predicate",
+      'eventMessage CONTAINS "PushNotifications" OR eventMessage CONTAINS[c] "apns" OR eventMessage CONTAINS "FirebaseMessaging" OR eventMessage CONTAINS "remote notifications"',
+    ],
+    { timeout: 120_000, maxBuffer: 64 * 1024 * 1024 },
+  ).catch((error) => ({ stdout: error.stdout ?? "" }));
+  const lines = stdout.split("\n").filter((line) => line.trim() && !line.startsWith("Timestamp"));
+  return {
+    source: "simulator log show",
+    pushWarnings: lines
+      .filter((line) => /\[PushNotifications\]/.test(line))
+      .slice(0, 10)
+      .map(redact),
+    apnsLines: lines
+      .filter((line) => /apns|remote notifications/i.test(line))
+      .slice(0, 10)
+      .map(redact),
+    firebaseLines: lines
+      .filter((line) => /FirebaseMessaging/.test(line))
+      .slice(0, 10)
+      .map(redact),
+  };
+}
+
+/**
+ * Waits for the host to hold this app's woowtech push token: proof the app got an FCM token from
+ * Firebase and registered it. The flows connected the app to the host minutes earlier.
+ */
+async function verifyPushRegistration(plan) {
+  const deadline = Date.now() + (plan.required ? 120_000 : 45_000);
+  let tokens = await readRegisteredPushTokens();
+  while (!tokens.some((token) => token.kind === "wsp1") && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    tokens = await readRegisteredPushTokens();
+  }
+  const registered = tokens.filter((token) => token.kind === "wsp1" && token.fcmTokenLooksValid);
+  const daemonLog = await readFile(path.join(host.paseoHome, "daemon.log"), "utf8").catch(() => "");
+  const result = {
+    ...plan,
+    status: registered.length > 0 ? "registered" : "not-registered",
+    registeredTokens: tokens,
+    daemonLogRegistrations: (daemonLog.match(/Registered push token/g) ?? []).length,
+    relayPushes: relay.pushes.length,
+    deviceLog: await readDevicePushLog(),
+  };
+  await writeFile(path.join(evidence, "push-check.json"), JSON.stringify(result, null, 2));
   return result;
 }
