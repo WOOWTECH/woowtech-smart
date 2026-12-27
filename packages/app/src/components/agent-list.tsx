@@ -111,6 +111,8 @@ function SessionBadge({
   return <StatusBadge label={label} variant={variant} />;
 }
 
+// woowtech smart: the badges sit in a box that never shrinks, after the title, so a narrow row
+// (an iPad's docked History pane) truncates the title instead of drawing "1 pending" over it.
 function SessionRowBadges({
   agent,
   pendingPermissionCount,
@@ -121,8 +123,11 @@ function SessionRowBadges({
   showDesktopAttention: boolean;
 }) {
   const { t } = useTranslation();
+  if (!agent.archivedAt && pendingPermissionCount <= 0 && !showDesktopAttention) {
+    return null;
+  }
   return (
-    <>
+    <View style={styles.rowBadges} testID={`agent-row-badges-${agent.serverId}-${agent.id}`}>
       {agent.archivedAt ? <ArchivedBadge /> : null}
       {pendingPermissionCount > 0 ? (
         <SessionBadge
@@ -133,7 +138,7 @@ function SessionRowBadges({
       {showDesktopAttention ? (
         <SessionBadge label={t("agentList.badges.attention")} tone="danger" />
       ) : null}
-    </>
+    </View>
   );
 }
 
@@ -586,7 +591,9 @@ const styles = StyleSheet.create((theme) => ({
   },
   rowContent: {
     flex: 1,
-    minWidth: 0,
+    // woowtech smart: on a narrow wide-layout pane (iPad portrait, sidebar docked) the columns give
+    // way first, so the workspace, title and badges keep room to show.
+    minWidth: { xs: 0, md: 220 },
     overflow: "hidden",
   },
   rowTitleRow: {
@@ -606,8 +613,16 @@ const styles = StyleSheet.create((theme) => ({
   providerIconWrap: {
     flexShrink: 0,
   },
+  rowBadges: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[2],
+    flexShrink: 0,
+  },
   workspaceTitleText: {
-    flexShrink: { xs: 1, md: 0 },
+    // woowtech smart: shrinks on wide layouts too, so a long branch name cannot push the title out.
+    flexShrink: 1,
+    minWidth: 0,
     maxWidth: { xs: "100%", md: 320 },
     fontSize: theme.fontSize.base,
     color: theme.colors.foreground,
@@ -648,16 +663,20 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.colors.foregroundMuted,
     opacity: 0.7,
   },
+  // woowtech smart: the project, host and branch columns keep their widths where there is room and
+  // truncate where there is not (rowContent's minWidth); the time column stays whole.
   rowColumns: {
     flexDirection: "row",
     alignItems: "center",
-    flexShrink: 0,
+    flexShrink: 1,
+    minWidth: 0,
     gap: theme.spacing[3],
   },
   columnMeta: {
     fontSize: theme.fontSize.base,
     color: theme.colors.foregroundMuted,
-    flexShrink: 0,
+    flexShrink: 1,
+    minWidth: 0,
     width: 132,
   },
   columnMetaFixed: {
@@ -670,7 +689,8 @@ const styles = StyleSheet.create((theme) => ({
   columnMetaHost: {
     fontSize: theme.fontSize.base,
     color: theme.colors.foregroundMuted,
-    flexShrink: 0,
+    flexShrink: 1,
+    minWidth: 0,
     width: 120,
     marginLeft: theme.spacing[4],
     textAlign: "right" as const,

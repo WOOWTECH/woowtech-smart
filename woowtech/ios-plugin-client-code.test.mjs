@@ -141,3 +141,13 @@ test("the iOS notification settings have no plugin section and do not name plugi
   );
   assert.doesNotMatch(source, /t\("settings\.notifications\.enabled\.(paused)?[dD]escription"\)/);
 });
+
+test("the iOS app registers for no plugin push, since it has no switch to mute one", () => {
+  const source = read(`${APP}/push-notifications/internal/woowtech-subscriptions.ts`);
+  assert.match(source, IMPORTS_GATE);
+  assert.match(
+    source,
+    /notificationPreferences: pluginClientCodeAllowed\s*\?\s*appNotificationPreferences\s*:\s*withoutPluginNotifications\(appNotificationPreferences\),/,
+  );
+  assert.match(source, /plugins: \{ \.\.\.preferences\.plugins, enabled: false \}/);
+});

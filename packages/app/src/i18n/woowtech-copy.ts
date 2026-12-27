@@ -741,11 +741,59 @@ const NOTIFICATION_SETTINGS_ENGLISH = {
   },
 };
 
-const NOTIFICATION_SETTINGS_ZH_TW: typeof NOTIFICATION_SETTINGS_ENGLISH = {
-  enabledDescriptionWithoutPlugins: "在此裝置上接收來自 Agent 和終端機的通知",
-  pausedDescriptionWithoutPlugins: "此裝置上的所有通知均已暫停",
-  builtinPluginNames: {
-    betterPaseo: "任務看板",
+// Every language the app ships (i18n/resources): each words the hint with its own upstream terms for
+// agents and terminals, so no language falls back to English on the iOS settings page.
+const NOTIFICATION_SETTINGS_COPY: Readonly<Record<string, typeof NOTIFICATION_SETTINGS_ENGLISH>> = {
+  en: NOTIFICATION_SETTINGS_ENGLISH,
+  "zh-TW": {
+    enabledDescriptionWithoutPlugins: "在此裝置上接收來自 Agent 和終端機的通知",
+    pausedDescriptionWithoutPlugins: "此裝置上的所有通知均已暫停",
+    builtinPluginNames: { betterPaseo: "任務看板" },
+  },
+  "zh-CN": {
+    enabledDescriptionWithoutPlugins: "在此设备上接收来自智能体和终端的通知",
+    pausedDescriptionWithoutPlugins: "此设备上的所有通知均已暂停",
+    builtinPluginNames: { betterPaseo: "任务看板" },
+  },
+  ja: {
+    enabledDescriptionWithoutPlugins:
+      "このデバイスでエージェントとターミナルからの通知を受け取ります",
+    pausedDescriptionWithoutPlugins: "このデバイスのすべての通知が一時停止されています",
+    builtinPluginNames: { betterPaseo: "タスクボード" },
+  },
+  ko: {
+    enabledDescriptionWithoutPlugins: "이 기기에서 에이전트와 터미널 알림을 받습니다",
+    pausedDescriptionWithoutPlugins: "이 기기의 모든 알림이 일시 중지되었습니다",
+    builtinPluginNames: { betterPaseo: "작업 보드" },
+  },
+  es: {
+    enabledDescriptionWithoutPlugins:
+      "Recibe notificaciones de agentes y terminales en este dispositivo",
+    pausedDescriptionWithoutPlugins: "Todas las notificaciones están en pausa en este dispositivo",
+    builtinPluginNames: { betterPaseo: "Tablero de tareas" },
+  },
+  fr: {
+    enabledDescriptionWithoutPlugins:
+      "Recevoir les notifications des agents et terminaux sur cet appareil",
+    pausedDescriptionWithoutPlugins: "Toutes les notifications sont suspendues sur cet appareil",
+    builtinPluginNames: { betterPaseo: "Tableau des tâches" },
+  },
+  "pt-BR": {
+    enabledDescriptionWithoutPlugins:
+      "Receba notificações de agentes e terminais neste dispositivo",
+    pausedDescriptionWithoutPlugins: "Todas as notificações estão pausadas neste dispositivo",
+    builtinPluginNames: { betterPaseo: "Quadro de tarefas" },
+  },
+  ru: {
+    enabledDescriptionWithoutPlugins:
+      "Получать уведомления от агентов и терминалов на этом устройстве",
+    pausedDescriptionWithoutPlugins: "Все уведомления на этом устройстве приостановлены",
+    builtinPluginNames: { betterPaseo: "Доска задач" },
+  },
+  ar: {
+    enabledDescriptionWithoutPlugins: "تلقّي الإشعارات من الوكلاء والطرفيات على هذا الجهاز",
+    pausedDescriptionWithoutPlugins: "جميع الإشعارات متوقفة مؤقتًا على هذا الجهاز",
+    builtinPluginNames: { betterPaseo: "لوحة المهام" },
   },
 };
 
@@ -1516,8 +1564,7 @@ function agentStreamCopyFor(language: string) {
 // Settings > Notifications (components/settings/notifications-model.ts).
 function notificationSettingsCopyFor(language: string) {
   return {
-    notificationSettings:
-      language === "zh-TW" ? NOTIFICATION_SETTINGS_ZH_TW : NOTIFICATION_SETTINGS_ENGLISH,
+    notificationSettings: NOTIFICATION_SETTINGS_COPY[language] ?? NOTIFICATION_SETTINGS_ENGLISH,
   };
 }
 

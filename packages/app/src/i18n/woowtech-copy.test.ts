@@ -27,7 +27,6 @@ const TRADITIONAL_CHINESE_ONLY_SURFACES = [
   "thirdPartyNotices.",
   "privacyPolicy.",
   "permissionActions.",
-  "notificationSettings.",
   "pairingConfirmation.",
 ] as const;
 
