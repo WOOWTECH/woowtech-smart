@@ -367,10 +367,15 @@ jobs:
           cat "$EVIDENCE/ios-codesign.txt"
           APP_BINARY="$APP_PATH/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP_PATH/Info.plist")"
           read -r ENT_OFFSET ENT_SIZE < <(otool -l "$APP_BINARY" | awk '/sectname __entitlements/ { found = 1 } found && $1 == "size" { size = $2 } found && $1 == "offset" { print $2, size; exit }') || true
+          ENTITLEMENTS="$RUNNER_TEMP/simulated-entitlements.plist"
           if [[ -n "${ENT_OFFSET:-}" && -n "${ENT_SIZE:-}" ]]; then
-            tail -c "+$((ENT_OFFSET + 1))" "$APP_BINARY" | head -c "$((ENT_SIZE))" > "$RUNNER_TEMP/simulated-entitlements.plist"
-            plutil -convert json -o "$EVIDENCE/ios-entitlements.json" "$RUNNER_TEMP/simulated-entitlements.plist"
+            # dd seeks to the section (no pipe for pipefail to trip over).
+            dd if="$APP_BINARY" of="$ENTITLEMENTS" bs=1 skip="$ENT_OFFSET" count="$((ENT_SIZE))" 2>/dev/null
           else
+            # No section: the entitlements the signature carries, if any.
+            codesign -d --entitlements - --xml "$APP_PATH" > "$ENTITLEMENTS" 2>/dev/null || true
+          fi
+          if ! plutil -convert json -o "$EVIDENCE/ios-entitlements.json" "$ENTITLEMENTS" 2>/dev/null; then
             echo '{}' > "$EVIDENCE/ios-entitlements.json"
           fi
           echo "Simulated entitlements: $(cat "$EVIDENCE/ios-entitlements.json")"
