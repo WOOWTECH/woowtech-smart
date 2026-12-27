@@ -34,6 +34,18 @@ export interface PermissionButton {
 
 /** Paseo sends a plan's buttons in English; these are the labels it uses. */
 const ACTION_ZH: Record<string, string> = { Reject: "拒绝", Dismiss: "拒绝", Implement: "实施" };
+// woowtech smart: Traditional Chinese reads the words the app's own plan card uses
+// (packages/app/src/agent-stream/woowtech-permission-actions.ts), not the Simplified labels.
+const ACTION_ZH_TW: Record<string, string> = { Reject: "拒絕", Dismiss: "拒絕", Implement: "實作" };
+const IMPLEMENT_WITH = /^Implement with (.+)$/;
+
+function actionLabel(label: string, language: TasksLanguage): string {
+  if (language === "zh-TW") {
+    const mode = IMPLEMENT_WITH.exec(label)?.[1];
+    return ACTION_ZH_TW[label] ?? (mode ? `以「${mode}」實作` : label);
+  }
+  return language === "zh" ? (ACTION_ZH[label] ?? label) : label;
+}
 
 /**
  * The widest option a card answers inline, in columns: a CJK, full-width or
@@ -121,12 +133,7 @@ export function permissionButtons(
   if (permission.actions.length > 0) {
     return permission.actions.map((action) => ({
       key: action.id,
-      label:
-        language === "zh-TW"
-          ? (ACTION_ZH[action.label] ?? action.label)
-          : language === "zh"
-            ? (ACTION_ZH[action.label] ?? action.label)
-            : action.label,
+      label: actionLabel(action.label, language),
       variant: action.variant ?? (action.behavior === "allow" ? "primary" : "secondary"),
       kind: "respond",
       action,

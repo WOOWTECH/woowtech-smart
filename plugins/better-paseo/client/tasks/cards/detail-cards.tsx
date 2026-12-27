@@ -2330,7 +2330,7 @@ function SectionContent(props: SectionProps & { translation?: InlineTranslationS
     plan: props.todo
       ? props.todo.source === "plan"
         ? props.language === "zh-TW"
-          ? `${props.todo.total} 項計劃`
+          ? `${props.todo.total} 項計畫`
           : props.language === "zh"
             ? `${props.todo.total} 项计划`
             : `${props.todo.total} plan ${props.todo.total === 1 ? "step" : "steps"}`

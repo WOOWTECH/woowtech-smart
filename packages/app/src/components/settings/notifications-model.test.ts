@@ -1,12 +1,24 @@
 import { DEFAULT_NOTIFICATION_PREFERENCES } from "@getpaseo/protocol/notification-preferences";
 import { describe, expect, it } from "vitest";
+import { woowtechCopyFor } from "@/i18n/woowtech-copy";
 import {
+  builtinNotificationPluginNameKey,
   collectNotificationPluginIds,
   collectNotificationPlugins,
   hasConnectedHostMissingPushPreferences,
+  notificationsMasterHintKey,
   setNotificationEventEnabled,
   setNotificationPluginMuted,
 } from "./notifications-model";
+
+function woowtechText(language: string, key: string): unknown {
+  const path = key.replace(/^woowtech\./, "").split(".");
+  return path.reduce<unknown>(
+    (node, part) =>
+      node && typeof node === "object" ? (node as Record<string, unknown>)[part] : undefined,
+    woowtechCopyFor(language),
+  );
+}
 
 describe("notifications settings model", () => {
   it("unions installed plugin IDs and muted plugin IDs in sorted unique order", () => {
@@ -42,6 +54,35 @@ describe("notifications settings model", () => {
       { id: "server-pipeline", label: "Server Pipeline" },
       { id: "shared-plugin", label: "Shared Plugin" },
     ]);
+  });
+
+  // woowtech smart: Better Paseo is listed as the Tasks board, never by upstream's name or id.
+  it("names the built-in Tasks board plugin by its feature in English and Traditional Chinese", () => {
+    const key = builtinNotificationPluginNameKey("better-paseo");
+    expect(key).toBe("woowtech.notificationSettings.builtinPluginNames.betterPaseo");
+    expect(woowtechText("en", key!)).toBe("Tasks board");
+    expect(woowtechText("zh-TW", key!)).toBe("任務看板");
+    expect(builtinNotificationPluginNameKey("server-pipeline")).toBeNull();
+    expect(builtinNotificationPluginNameKey("constructor")).toBeNull();
+  });
+
+  // woowtech smart (CF-1): iOS shows no plugin section, so its master hint does not name plugins.
+  it("words the master switch hint without plugins where the plugin section is hidden", () => {
+    expect(notificationsMasterHintKey(true, true)).toBe(
+      "settings.notifications.enabled.description",
+    );
+    expect(notificationsMasterHintKey(false, true)).toBe(
+      "settings.notifications.enabled.pausedDescription",
+    );
+    for (const enabled of [true, false]) {
+      const key = notificationsMasterHintKey(enabled, false);
+      expect(key.startsWith("woowtech.notificationSettings.")).toBe(true);
+      for (const language of ["en", "zh-TW"]) {
+        const text = woowtechText(language, key);
+        expect(typeof text).toBe("string");
+        expect(text).not.toMatch(/plugin|外掛/i);
+      }
+    }
   });
 
   it("mutes and unmutes individual plugins while keeping muted IDs normalized", () => {
