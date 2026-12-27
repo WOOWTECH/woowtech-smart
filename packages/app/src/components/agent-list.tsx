@@ -59,6 +59,11 @@ const HISTORY_MATCH_OPTIONS = { typoTolerant: true } as const;
 const COMPACT_ROWS_BELOW_WIDTH = 700;
 const COMPACT_ROWS_WITH_HOST_BELOW_WIDTH = 850;
 
+// woowtech smart: iOS hides an accessible row's children from XCUITest, so CI's iPad check could
+// not measure the "1 pending" badge against the title (maestro/ci/run-native.mjs). The settings
+// verifier's iPad build sets this to expose them; layout is unchanged and store builds never set it.
+const EXPOSE_ROW_PARTS_FOR_LAYOUT_CHECK = process.env.EXPO_PUBLIC_WOOWTECH_LAYOUT_PROBES === "1";
+
 type FlatListItem =
   | { type: "header"; key: string; section: DateSectionKey }
   | { type: "agent"; key: string; agent: AggregatedAgent };
@@ -246,6 +251,7 @@ function SessionRow({
       onPress={handlePress}
       onLongPress={handleLongPress}
       accessibilityRole="button"
+      accessible={EXPOSE_ROW_PARTS_FOR_LAYOUT_CHECK ? false : undefined}
       testID={`agent-row-${agent.serverId}-${agent.id}`}
     >
       <View style={styles.rowContent}>
