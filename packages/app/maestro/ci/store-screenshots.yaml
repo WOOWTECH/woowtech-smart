@@ -13,6 +13,11 @@ appId: ${APP_ID}
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: 01-welcome
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - evalScript: ${http.get(HOOK_URL + "/typing")}
 - tapOn:
     id: welcome-direct-connection
 - extendedWaitUntil:
@@ -59,6 +64,13 @@ appId: ${APP_ID}
     notVisible:
       id: welcome-screen
     timeout: 60000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - evalScript: ${http.get(HOOK_URL + "/restore")}
+      - waitForAnimationToEnd:
+          timeout: 5000
 # A notification permission alert can appear right after connecting.
 - tapOn:
     text: "^(Allow|允許)$"

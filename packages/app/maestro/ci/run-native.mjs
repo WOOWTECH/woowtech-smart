@@ -111,7 +111,9 @@ try {
     await writeFile(
       path.join(evidence, "store-demo-env.json"),
       JSON.stringify(storeDemo.env, null, 2),
-    );
+    ); // A zh-TW app makes Gboard type Zhuyin, which swallows the typed host address. The flow asks
+    // this hook to switch the app's locale to en-US while it types, then back.
+    storeDemo.env.HOOK_URL = await startStoreLocaleHook(platform, storeDemo);
   }
   if (platform === "android") {
     await execute("adb", [...adbDeviceArgs(), "reverse", `tcp:${testPort}`, `tcp:${testPort}`], {
@@ -383,4 +385,34 @@ async function measureIpadLayout() {
   if (result.plusWidthPoints < 31)
     throw new Error(`Sidebar plus is not touch-sized: ${JSON.stringify(result)}`);
   return result;
+}
+
+/** Android only: a localhost hook the store flow calls (Maestro evalScript http.get) around typing. */
+async function startStoreLocaleHook(targetPlatform, demo) {
+  if (targetPlatform !== "android") return "http://127.0.0.1:9";
+  const { createServer } = await import("node:http");
+  const locale = process.env.STORE_LANG === "zh" ? "zh-TW" : "en-US";
+  const server = createServer((request, response) => {
+    const target = request.url === "/typing" ? "en-US" : locale;
+    execute(
+      "adb",
+      [...adbDeviceArgs(), "shell", "cmd", "locale", "set-app-locales", appId, "--locales", target],
+      { timeout: 15_000 },
+    )
+      .then(() => new Promise((resolve) => setTimeout(resolve, 2000)))
+      .then(
+        () => response.end(`ok ${target}`),
+        (error) => {
+          response.statusCode = 500;
+          response.end(String(error));
+        },
+      );
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const previousCleanup = demo.cleanup;
+  demo.cleanup = async () => {
+    server.close();
+    await previousCleanup();
+  };
+  return `http://127.0.0.1:${server.address().port}`;
 }

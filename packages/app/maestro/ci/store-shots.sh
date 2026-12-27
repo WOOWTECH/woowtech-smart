@@ -69,14 +69,6 @@ for lang in zh en; do
     adb shell pm grant "$APP_ID" android.permission.POST_NOTIFICATIONS || true
     android_status_bar || true
     adb shell cmd alarm set-timezone "$(morning_zone)" || true
-    # A zh-TW app makes Gboard switch to Zhuyin, which swallows Maestro's typed host address.
-    # Without an IME the typed keys reach the field directly.
-    adb shell ime list -s > "$EVIDENCE/ime.txt" 2>&1 || true
-    if [[ "$lang" == zh ]]; then
-      for ime in $(adb shell ime list -s | tr -d '\r'); do adb shell ime disable "$ime" || true; done
-    else
-      adb shell ime reset || true
-    fi
   fi
   date > "$EVIDENCE/clock.txt"
   if MAESTRO_FLOW=store-screenshots.yaml SEED_STORE_DEMO=1 STORE_LANG="$lang" \
