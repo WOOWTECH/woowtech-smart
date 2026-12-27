@@ -181,9 +181,10 @@ export async function seedStoreDemo(options: {
   try {
     const workspaces: Record<string, string> = {};
     for (const [key, dir] of [
-      ["dashboard", dashboard],
-      ["gateway", gateway],
+      // Newest first in the sidebar: open the dashboard last so it is on top.
       ["docs", docs],
+      ["gateway", gateway],
+      ["dashboard", dashboard],
     ] as const) {
       const created = await retryUntilReady(async () => {
         const result = await client.createWorkspace({ source: { kind: "directory", path: dir } });

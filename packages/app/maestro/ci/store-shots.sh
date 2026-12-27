@@ -4,6 +4,7 @@
 # host name, then run-native.mjs with the store demo seed. PNGs land in $STORE_SHOTS/<lang>/.
 # Usage: store-shots.sh android|ios   (iOS also needs DEVICE_ID and APP_PATH)
 set -uo pipefail
+unset ADB_TRACE
 platform="$1"
 : "${EVIDENCE:?}" "${APP_ID:?}" "${STORE_SHOTS:?}"
 root_evidence="$EVIDENCE"
@@ -24,7 +25,7 @@ android_status_bar() {
   adb shell "$b clock -e hhmm 0941" >/dev/null
   adb shell "$b battery -e level 100 -e plugged false" >/dev/null
   adb shell "$b network -e wifi show -e level 4" >/dev/null
-  adb shell "$b network -e mobile show -e datatype none -e level 4" >/dev/null
+  adb shell "$b network -e mobile hide" >/dev/null
   adb shell "$b notifications -e visible false" >/dev/null
 }
 
