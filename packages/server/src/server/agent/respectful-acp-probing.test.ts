@@ -134,6 +134,9 @@ describe("respectful ACP probing", () => {
     const dir = await createTempDir("paseo-acp-ondemand-");
     const logFile = path.join(dir, "trace.ndjson");
     const cachePath = path.join(dir, "cache", "provider-catalogs.json");
+    // woowtech smart: any workspace can win the shared probe; its cwd must exist for spawn.
+    const workspaces = ["ws-1", "ws-2", "ws-3"].map((name) => path.join(dir, name));
+    await Promise.all(workspaces.map((cwd) => mkdir(cwd)));
     const binary = await createFakeAcpExecutable({
       dir,
       name: "fake-acp",
@@ -155,12 +158,11 @@ describe("respectful ACP probing", () => {
     });
     try {
       manager1.replacePluginProviders([registration]);
-      await Promise.all([
+      const entries = await Promise.all([
         manager1.getProvider({ provider: "fake-acp", wait: true }),
-        manager1.getProvider({ provider: "fake-acp", cwd: path.join(dir, "ws-1"), wait: true }),
-        manager1.getProvider({ provider: "fake-acp", cwd: path.join(dir, "ws-2"), wait: true }),
-        manager1.getProvider({ provider: "fake-acp", cwd: path.join(dir, "ws-3"), wait: true }),
+        ...workspaces.map((cwd) => manager1.getProvider({ provider: "fake-acp", cwd, wait: true })),
       ]);
+      expect(entries.map((entry) => entry.status)).toEqual(["ready", "ready", "ready", "ready"]);
 
       const entry1 = await manager1.getProvider({ provider: "fake-acp", wait: false });
       expect(entry1).toMatchObject({
