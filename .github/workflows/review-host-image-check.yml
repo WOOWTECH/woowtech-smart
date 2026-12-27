@@ -10,11 +10,6 @@
 name: Review host image check
 
 on:
-  # TEMPORARY: GitHub only dispatches workflows it has seen on the default branch or in a run. This push
-  # trigger (this branch only) registers the workflow; it is removed again right after, leaving dispatch only.
-  push:
-    branches: [test/review-host-image-0181-20261228]
-    paths: [.github/workflows/review-host-image-check.yml, woowtech/review-host/**]
   workflow_dispatch:
     inputs:
       brand:

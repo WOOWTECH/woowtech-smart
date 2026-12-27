@@ -11,7 +11,8 @@
 # Repository copy (woowtech/review-host/smoke/), run by .github/workflows/review-host-image-check.yml on an
 # image built with CI stand-ins for review/ and apporo/ (woowtech/review-host/standin/). It is the Mac's
 # release-0181-prep/review-host-upgrade/smoke/in-image-smoke.sh plus the lines marked "CI addition"
-# (brand name, daemon version over HTTP, web UI 404); nothing was relaxed for the stand-ins.
+# (brand name, daemon version over HTTP, web UI 404, diag lines on failure); nothing was relaxed for the
+# stand-ins. The "12/28 fix" (wait for WebSocket readiness) is in both copies.
 # "INFO acp-path-differs <path>" is not a failure: upgrade-0181.sh then rewrites ACP_SDK in config.json.
 set -u
 fails=0
