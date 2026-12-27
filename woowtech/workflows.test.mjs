@@ -9,7 +9,7 @@
 //   node --test woowtech/workflows.test.mjs
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -51,6 +51,12 @@ const MANUAL_VERIFICATION = [
 // check real pushes. The repository is public, so those apps are uploaded only encrypted.
 const DEVICE_BUILD_SECRETS = {
   "native-android-arm64-dev.yml": [
+    "WOOWTECH_FIREBASE_ANDROID_DEBUG",
+    "WOOWTECH_FIREBASE_IOS_DEBUG",
+  ],
+  // The settings verifier builds woowtech's .debug app with them to check that it registers its
+  // FCM token with the host, and never uploads that app (owner to confirm, 2026-12-28).
+  "settings-android-emulator.yml": [
     "WOOWTECH_FIREBASE_ANDROID_DEBUG",
     "WOOWTECH_FIREBASE_IOS_DEBUG",
   ],
@@ -216,6 +222,101 @@ test("device builds read the Firebase files only when asked and upload those app
       assert.ok(
         paths.every((file) => file.endsWith(".cms") || file.endsWith("/receipt.json")),
         `${id}: ${upload.name} uploads only the encrypted app and the receipt`,
+      );
+    }
+  }
+});
+
+test("the settings verifier never uploads an app built with Firebase, nor evidence holding its values", async (t) => {
+  const steps = workflow("settings-android-emulator.yml").jobs.native.steps;
+  const secretSteps = steps.filter((step) => /secrets\./.test(JSON.stringify(step)));
+  assert.deepEqual(
+    secretSteps.map((step) => step.name),
+    ["Write the development Firebase file"],
+  );
+  assert.match(
+    secretSteps[0].if,
+    /matrix\.brand == 'woowtech' && env\.APP_VARIANT == 'development'/,
+  );
+  const index = (name) => steps.findIndex((step) => step.name === name);
+  const scan = steps[index("Scan the evidence for Firebase values")];
+  const decide = steps[index("Decide whether the app may be uploaded")];
+  const uploads = steps.filter((step) => String(step.uses).startsWith("actions/upload-artifact"));
+  assert.equal(uploads.length, 3);
+  for (const upload of uploads) {
+    assert.ok(
+      steps.indexOf(upload) > steps.indexOf(decide),
+      `${upload.name} runs after the checks`,
+    );
+    const gate =
+      upload.name === "Upload native evidence"
+        ? "steps.firebase_scan.outputs.clean == 'true'"
+        : "steps.app_upload.outputs.allowed == 'true'";
+    assert.ok(upload.if.includes(gate), `${upload.name} waits for ${gate}`);
+  }
+
+  const directory = mkdtempSync(join(tmpdir(), "native-firebase-scan-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const run = (script, env) =>
+    promisify(execFile)("bash", ["-eo", "pipefail", "-c", script], {
+      env: { ...process.env, RUNNER_TEMP: directory, ...env },
+      timeout: 10_000,
+    }).then(
+      () => 0,
+      (error) => error.code,
+    );
+  const files = (name) => join(directory, name);
+  const outputs = (name) => readFileSync(files(name), "utf8");
+
+  // Built strings: a literal key-shaped value in the repository would trip secret scanning.
+  for (const [kind, value] of [
+    ["api-key", ["AI", "za", "x".repeat(35)].join("")],
+    ["google-app-id", ["1", "123456789012", "android", "0123456789abcdef"].join(":")],
+    ["fcm-token", ["APA", "91b", "y".repeat(40)].join("")],
+  ]) {
+    const evidence = files(`evidence-${kind}`);
+    mkdirSync(join(evidence, "debug"), { recursive: true });
+    writeFileSync(join(evidence, "debug", "device.log"), `token: ${value}\n`);
+    writeFileSync(files("out"), "");
+    writeFileSync(files("summary"), "");
+    const code = await run(scan.run, {
+      EVIDENCE: evidence,
+      GITHUB_OUTPUT: files("out"),
+      GITHUB_STEP_SUMMARY: files("summary"),
+    });
+    assert.equal(code, 1, kind);
+    assert.equal(outputs("out"), "clean=false\n", kind);
+    assert.match(outputs("summary"), new RegExp(`${kind}: \`debug/device.log\``));
+    assert.ok(!outputs("summary").includes(value), `${kind}: the value stays out of the summary`);
+  }
+  const clean = files("evidence-clean");
+  mkdirSync(clean, { recursive: true });
+  writeFileSync(join(clean, "result.json"), '{"passed":true}\n');
+  writeFileSync(files("out"), "");
+  assert.equal(await run(scan.run, { EVIDENCE: clean, GITHUB_OUTPUT: files("out") }), 0);
+  assert.equal(outputs("out"), "clean=true\n");
+
+  for (const [firebase, platform, allowed] of [
+    ["debug", "android", "false"],
+    ["debug", "ios", "false"],
+    ["missing", "ios", "true"],
+    ["", "android", "true"],
+  ]) {
+    writeFileSync(files("out"), "");
+    writeFileSync(files("summary"), "");
+    const code = await run(decide.run, {
+      NATIVE_FIREBASE_CONFIG: firebase,
+      PLATFORM: platform,
+      BRAND: "woowtech",
+      GITHUB_OUTPUT: files("out"),
+      GITHUB_STEP_SUMMARY: files("summary"),
+    });
+    assert.equal(code, 0, `${firebase}/${platform}`);
+    assert.equal(outputs("out"), `allowed=${allowed}\n`, `${firebase}/${platform}`);
+    if (allowed === "false") {
+      assert.match(
+        outputs("summary"),
+        /這次候選版含開發版 Firebase，不上傳、不能被 \*_run_id 重用/,
       );
     }
   }

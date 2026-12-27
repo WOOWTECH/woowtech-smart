@@ -39,6 +39,11 @@ on:
         type: choice
         default: development
         options: [development, production]
+      ipad_history_measure:
+        description: iPad History badge check; ocr reads the screenshot (no app change), hierarchy needs the probe commit in the app
+        type: choice
+        default: ocr
+        options: [ocr, hierarchy]
   workflow_call:
     inputs:
       platform:
@@ -65,6 +70,9 @@ on:
       app_variant:
         type: string
         default: development
+      ipad_history_measure:
+        type: string
+        default: ocr
 
 permissions:
   contents: read
@@ -92,9 +100,12 @@ jobs:
       NATIVE_FLOW: ${{ inputs.flow || 'settings' }}
       # The hosted iPad simulator can take minutes to start Maestro's XCUITest driver.
       MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
-      # The iPad build exposes the History row's title and badge to XCUITest, so run-native.mjs
-      # can measure them (agent-list.tsx). Bundled in at build time; layout is unchanged.
-      EXPO_PUBLIC_WOOWTECH_LAYOUT_PROBES: ${{ matrix.platform == 'ios' && inputs.ios_device == 'ipad' && '1' || '' }}
+      # The iPad History check reads the "1 pending" badge, the title and the workspace label off the
+      # screenshot with macOS Vision (run-native.mjs, history-ocr.mjs), so the app stays unchanged.
+      # hierarchy measures XCUITest's view hierarchy instead, which shows the row's parts only with
+      # the probe commit in agent-list.tsx (not on main); the build sets the probe flag for it.
+      IPAD_HISTORY_MEASURE: ${{ inputs.ipad_history_measure || 'ocr' }}
+      EXPO_PUBLIC_WOOWTECH_LAYOUT_PROBES: ${{ matrix.platform == 'ios' && inputs.ios_device == 'ipad' && inputs.ipad_history_measure == 'hierarchy' && '1' || '' }}
     steps:
       - name: Select controlled retry case
         env:
@@ -149,7 +160,8 @@ jobs:
       - name: Write the development Firebase file
         # woowtech's development app only: run-native.mjs then checks that the app registers its FCM
         # token with the host. The store app's package id is not in this Firebase project, and
-        # Apporo has none. The file stays in RUNNER_TEMP, outside the uploaded evidence.
+        # Apporo has none. The file stays in RUNNER_TEMP, outside the uploaded evidence. The repository
+        # is public, so an app built with it is never uploaded (Decide whether the app may be uploaded).
         if: matrix.brand == 'woowtech' && env.APP_VARIANT == 'development' && ((matrix.platform == 'android' && inputs.android_apk_run_id == '') || (matrix.platform == 'ios' && inputs.ios_app_run_id == ''))
         env:
           FIREBASE_FILE: ${{ matrix.platform == 'android' && secrets.WOOWTECH_FIREBASE_ANDROID_DEBUG || secrets.WOOWTECH_FIREBASE_IOS_DEBUG }}
@@ -181,7 +193,9 @@ jobs:
           stat -c '%a %n' "$FILE" 2>/dev/null || stat -f '%Lp %N' "$FILE"
           echo "NATIVE_FIREBASE_CONFIG=debug" >> "$GITHUB_ENV"
       - name: Check the native runner before building
-        run: node --import tsx packages/app/maestro/ci/run-native.mjs --check
+        run: |
+          node --import tsx packages/app/maestro/ci/run-native.mjs --check
+          node --test packages/app/maestro/ci/history-ocr.test.mjs
       - run: npm run build:app-deps
       - run: npm run build:server
       - name: Resolve existing candidate provenance
@@ -304,7 +318,9 @@ jobs:
           timeout 15 adb logcat -c
           if [[ -n "${MAESTRO_RETRY_CASE:-}" ]]; then export RETRY_TEST_DEVICE_OWNED=1; fi
           if [[ "$NATIVE_FLOW" == chat ]]; then export MAESTRO_FLOW=chat-native.yaml SEED_MOCK_AGENT=1; fi
-          node --import tsx packages/app/maestro/ci/run-native.mjs android
+          # A copy of the runner's output joins the evidence, so the Firebase scan covers it too.
+          set -o pipefail
+          node --import tsx packages/app/maestro/ci/run-native.mjs android 2>&1 | tee "$EVIDENCE/runner.log"
       - name: Generate iOS simulator project
         if: matrix.platform == 'ios' && inputs.ios_app_run_id == ''
         working-directory: packages/app
@@ -343,9 +359,83 @@ jobs:
           test "$(cat "$EVIDENCE/ios-bundle-id.txt")" = "$APP_ID"
           xcrun simctl install "$DEVICE_ID" "$APP_PATH"
           if [[ -n "${MAESTRO_RETRY_CASE:-}" ]]; then export RETRY_TEST_DEVICE_OWNED=1; fi
-          node --import tsx packages/app/maestro/ci/run-native.mjs ios
-      - name: Upload native evidence
+          # A copy of the runner's output joins the evidence, so the Firebase scan covers it too.
+          set -o pipefail
+          node --import tsx packages/app/maestro/ci/run-native.mjs ios 2>&1 | tee "$EVIDENCE/runner.log"
+      - name: Scan the evidence for Firebase values
+        # The repository is public. Firebase client values (API key, app id) and FCM tokens must not
+        # reach an uploaded artifact. The build and runner output in the job log is in the evidence
+        # too (gradle.log, build.log, runner.log). A hit fails the job and the evidence stays here.
+        id: firebase_scan
         if: always()
+        run: |
+          KINDS=(api-key google-app-id fcm-token)
+          PATTERNS=('AIza[0-9A-Za-z_-]{30,}' '[0-9]+:[0-9]{6,}:(android|ios|web):[0-9a-f]{6,}' 'APA91[0-9A-Za-z_-]{20,}')
+          mkdir -p "$EVIDENCE"
+          FILES=$(find "$EVIDENCE" -type f | wc -l | tr -d ' ')
+          HITS=0
+          MATCHES="$RUNNER_TEMP/firebase-scan-files.txt"
+          for i in "${!KINDS[@]}"; do
+            # 0: files match, 1: none, anything else: the scan itself failed, which fails the job.
+            STATUS=0
+            grep -rlaE -- "${PATTERNS[$i]}" "$EVIDENCE" > "$MATCHES" || STATUS=$?
+            if ((STATUS > 1)); then echo "::error::The Firebase scan could not read the evidence"; exit 1; fi
+            while IFS= read -r file; do
+              HITS=$((HITS + 1))
+              # Names only: the values never reach the log.
+              echo "::error::${KINDS[$i]} pattern in ${file#"$EVIDENCE"/}"
+              echo "- ${KINDS[$i]}: \`${file#"$EVIDENCE"/}\`" >> "$GITHUB_STEP_SUMMARY"
+            done < "$MATCHES"
+          done
+          if ((HITS > 0)); then
+            echo "Firebase scan: $HITS hits in $FILES files; the evidence is not uploaded." >> "$GITHUB_STEP_SUMMARY"
+            echo "clean=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          printf '{"files":%s,"patterns":["api-key","google-app-id","fcm-token"],"hits":0}\n' "$FILES" > "$EVIDENCE/firebase-scan.json"
+          echo "Firebase scan: $FILES evidence files, no Firebase values"
+          echo "clean=true" >> "$GITHUB_OUTPUT"
+      - name: Decide whether the app may be uploaded
+        # An app built with the development Firebase file holds its client settings, so it is not
+        # uploaded and a later run cannot reuse it with android_apk_run_id or ios_app_run_id.
+        id: app_upload
+        if: always()
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          BRAND: ${{ matrix.brand }}
+        run: |
+          if [[ "${NATIVE_FIREBASE_CONFIG:-none}" == debug ]]; then
+            echo "allowed=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### $PLATFORM / $BRAND: app not uploaded"
+              echo "這次候選版含開發版 Firebase，不上傳、不能被 *_run_id 重用。"
+              echo "This candidate contains the development Firebase settings: it is not uploaded and cannot be reused with android_apk_run_id or ios_app_run_id."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "App not uploaded: it contains the development Firebase settings."
+            exit 0
+          fi
+          # Built without the file, the app must hold no Firebase settings either.
+          APK=packages/app/android/app/build/outputs/apk/release/app-release.apk
+          if [[ "$PLATFORM" == android && -f "$APK" ]]; then
+            BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+            # Through a file: grep -q closing the pipe early would fail the pipeline under pipefail.
+            "$BUILD_TOOLS/aapt2" dump resources "$APK" > "$RUNNER_TEMP/apk-resources.txt"
+            if grep -q 'string/google_app_id' "$RUNNER_TEMP/apk-resources.txt"; then
+              echo "::error::The APK holds Firebase settings (string/google_app_id) although no Firebase file was written"
+              echo "allowed=false" >> "$GITHUB_OUTPUT"
+              exit 1
+            fi
+          fi
+          TARBALL="$RUNNER_TEMP/ios-simulator-app.tar.gz"
+          if [[ "$PLATFORM" == ios && -f "$TARBALL" ]]; then tar -tzf "$TARBALL" > "$RUNNER_TEMP/ios-app-files.txt"; fi
+          if [[ "$PLATFORM" == ios && -f "$TARBALL" ]] && grep -q 'GoogleService-Info\.plist$' "$RUNNER_TEMP/ios-app-files.txt"; then
+            echo "::error::The simulator app holds GoogleService-Info.plist although no Firebase file was written"
+            echo "allowed=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          echo "allowed=true" >> "$GITHUB_OUTPUT"
+      - name: Upload native evidence
+        if: always() && steps.firebase_scan.outputs.clean == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: native-${{ matrix.platform }}-${{ matrix.brand }}-${{ github.sha }}
@@ -353,14 +443,14 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Upload emulator APK
-        if: always() && matrix.platform == 'android' && steps.android_build.outcome == 'success'
+        if: always() && matrix.platform == 'android' && steps.android_build.outcome == 'success' && steps.app_upload.outputs.allowed == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: emulator-apk-${{ matrix.brand }}-${{ github.sha }}
           path: packages/app/android/app/build/outputs/apk/release/app-release.apk
           retention-days: 14
       - name: Upload simulator app when compilation succeeded
-        if: always() && matrix.platform == 'ios' && inputs.ios_app_run_id == ''
+        if: always() && matrix.platform == 'ios' && inputs.ios_app_run_id == '' && steps.app_upload.outputs.allowed == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: simulator-app-${{ matrix.brand }}-${{ github.sha }}

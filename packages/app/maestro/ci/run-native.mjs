@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdtemp, mkdir, readFile, writeFile, statfs } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, readFile, readdir, writeFile, statfs } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
@@ -8,6 +8,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { startFaultGate } from "./fault-gate.mjs";
+import { measureHistoryBadgeFromOcr } from "./history-ocr.mjs";
 import {
   readPhaseReceipt,
   runRetryValidation,
@@ -27,6 +28,16 @@ const seedMockAgent = process.env.SEED_MOCK_AGENT === "1";
 const ipadFlow = process.env.MAESTRO_FLOW === "ipad-touch-layout.yaml";
 const mockAgentHelpers =
   seedMockAgent || ipadFlow ? require("../../e2e/support/helpers/mock-agent.ts") : null;
+// The History check's agent; its first words must read on the screenshot.
+const IPAD_HISTORY_TITLE =
+  "Show the room climate cards in Celsius on the overview and the detail pages";
+// ocr (default) reads the History row off the screenshot, with no change to the app. hierarchy
+// measures XCUITest's view hierarchy, which holds the row's parts only with the probe commit in
+// agent-list.tsx (EXPO_PUBLIC_WOOWTECH_LAYOUT_PROBES), not on main.
+const ipadHistoryMeasure = process.env.IPAD_HISTORY_MEASURE || "ocr";
+if (!["ocr", "hierarchy"].includes(ipadHistoryMeasure)) {
+  throw new Error(`IPAD_HISTORY_MEASURE must be ocr or hierarchy, not ${ipadHistoryMeasure}`);
+}
 const hostRoutes = seedMockAgent ? require("../../src/utils/host-routes.ts") : null;
 // One word and digits: Maestro inputText and text matching both treat it literally.
 const CHAT_PROMPT = "woowchat4321";
@@ -340,7 +351,7 @@ async function seedPendingAgent(port) {
     try {
       return await mockAgentHelpers.seedMockAgentWorkspace({
         repoPrefix: "native-history-",
-        title: "Show the room climate cards in Celsius on the overview and the detail pages",
+        title: IPAD_HISTORY_TITLE,
         initialPrompt: "Emit synthetic plan approval.",
         port,
       });
@@ -388,22 +399,87 @@ async function runIpadHistoryFlow() {
     );
     throw error;
   }
-  // The row is still on screen: measure the badge against the title in the view hierarchy.
-  const { stdout: hierarchy } = await execute(
+  // The row is still on screen. Its view hierarchy is evidence in both modes and the measurement
+  // in hierarchy mode, where a missing hierarchy fails the check.
+  const hierarchy = await execute(
     "maestro",
     [...(process.env.DEVICE_ID ? ["--device", process.env.DEVICE_ID] : []), "hierarchy"],
     { cwd: outputDir, maxBuffer: 64 * 1024 * 1024 },
+  ).then(
+    ({ stdout }) => stdout,
+    (error) => {
+      if (ipadHistoryMeasure === "hierarchy") throw error;
+      return null;
+    },
   );
-  await writeFile(path.join(outputDir, "ipad-history-hierarchy.json"), hierarchy);
-  const result = measureHistoryBadge(JSON.parse(hierarchy.slice(hierarchy.indexOf("{"))));
+  let byHierarchy = null;
+  if (hierarchy) {
+    await writeFile(path.join(outputDir, "ipad-history-hierarchy.json"), hierarchy);
+    try {
+      byHierarchy = measureHistoryBadge(JSON.parse(hierarchy.slice(hierarchy.indexOf("{"))));
+    } catch (error) {
+      if (ipadHistoryMeasure === "hierarchy") throw error;
+    }
+  }
+  let result;
+  if (ipadHistoryMeasure === "ocr") {
+    result = await measureHistoryBadgeByOcr(outputDir);
+    // Without the probe commit iOS hides the row's parts, so this is usually not measurable.
+    result.hierarchy = byHierarchy && {
+      measurable: byHierarchy.measurable,
+      clear: byHierarchy.clear,
+    };
+  } else {
+    result = { method: "hierarchy", ...byHierarchy };
+  }
   await writeFile(
     path.join(outputDir, "ipad-history-checks.json"),
     JSON.stringify(result, null, 2),
   );
   if (!result.measurable) {
-    throw new Error(`History badge or title not in the view hierarchy: ${JSON.stringify(result)}`);
+    throw new Error(
+      `History badge, title or workspace label not measured (${result.method}): ${JSON.stringify(result)}`,
+    );
   }
-  if (!result.clear) throw new Error(`History badge overlaps the title: ${JSON.stringify(result)}`);
+  if (!result.clear) {
+    throw new Error(
+      `History badge overlaps the title or the workspace label: ${JSON.stringify(result)}`,
+    );
+  }
+  return result;
+}
+
+/**
+ * Reads the History row off its screenshot with macOS Vision (ocr-text-boxes.swift): the words
+ * and their boxes, and the badge's fill behind "1 pending". history-ocr.mjs measures them.
+ */
+async function measureHistoryBadgeByOcr(outputDir) {
+  const name = "ipad-history-pending.png";
+  const found = (await readdir(outputDir, { recursive: true })).filter(
+    (file) => path.basename(file) === name,
+  );
+  if (found.length !== 1)
+    throw new Error(`Expected one ${name} under ${outputDir}, found ${found.length}`);
+  const screenshot = path.join(outputDir, found[0]);
+  const moduleCache = await mkdtemp(path.join(tmpdir(), "history-ocr-"));
+  const { stdout } = await execute(
+    "xcrun",
+    [
+      "swift",
+      "-module-cache-path",
+      moduleCache,
+      fileURLToPath(new URL("./ocr-text-boxes.swift", import.meta.url)),
+      screenshot,
+      "--fill-around",
+      "1 pending",
+    ],
+    { timeout: 5 * 60_000, maxBuffer: 16 * 1024 * 1024 },
+  );
+  await writeFile(path.join(outputDir, "ipad-history-ocr.json"), stdout);
+  const result = measureHistoryBadgeFromOcr(JSON.parse(stdout), {
+    titleWords: IPAD_HISTORY_TITLE.split(" ").slice(0, 5),
+  });
+  result.screenshot = path.relative(evidence, screenshot);
   return result;
 }
 
@@ -658,11 +734,12 @@ async function readRegisteredPushTokens() {
   } catch {
     return [];
   }
-  const entries = Array.isArray(parsed.subscriptions)
-    ? parsed.subscriptions.map((entry) => entry?.token)
-    : Array.isArray(parsed.tokens)
-      ? parsed.tokens
-      : [];
+  let entries = [];
+  if (Array.isArray(parsed.subscriptions)) {
+    entries = parsed.subscriptions.map((entry) => entry?.token);
+  } else if (Array.isArray(parsed.tokens)) {
+    entries = parsed.tokens;
+  }
   return entries
     .filter((token) => typeof token === "string")
     .map((token) => {
