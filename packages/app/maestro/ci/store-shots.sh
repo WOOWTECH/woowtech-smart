@@ -21,22 +21,63 @@ fi
 
 # iPadOS 26 simulators start in "Windowed Apps", whose resize handle (a grey arc in the bottom-right
 # corner) lands in every screenshot. Pick Full Screen Apps once in Settings, before the language
-# reboots, which keep it. The app's own Info.plist is left alone. SpringBoard's preferences before
-# and after are kept so the key behind the setting is on record.
+# reboots, which keep it. The app's own Info.plist is left alone. Settings stores the choice as
+# SpringBoard's SBMedusaMultitaskingEnabled = 0 and SBChamoisWindowingEnabled = 0; when the Settings
+# flow does not get there, write both keys and reboot. iPad screenshots are only taken once both
+# read 0, otherwise the run fails.
+FULL_SCREEN_KEYS=(SBMedusaMultitaskingEnabled SBChamoisWindowingEnabled)
+
+# Prints "key=value" per key; succeeds only when every key reads 0 (a missing key prints "unset").
+ios_full_screen_check() {
+  local key value ok=0
+  for key in "${FULL_SCREEN_KEYS[@]}"; do
+    value=$(xcrun simctl spawn "$DEVICE_ID" defaults read com.apple.springboard "$key" 2>/dev/null |
+      tr -d '[:space:]')
+    echo "$key=${value:-unset}"
+    [[ "$value" == 0 ]] || ok=1
+  done
+  return "$ok"
+}
+
+ios_reboot() {
+  xcrun simctl shutdown "$DEVICE_ID" || true
+  xcrun simctl boot "$DEVICE_ID"
+  xcrun simctl bootstatus "$DEVICE_ID" -b >/dev/null
+}
+
 ios_full_screen_apps() {
-  local dir="$root_evidence/ipad-full-screen-apps"
+  local dir="$root_evidence/ipad-full-screen-apps" key
   mkdir -p "$dir"
   xcrun simctl spawn "$DEVICE_ID" defaults read com.apple.springboard >"$dir/springboard-before.txt" 2>&1 || true
   if (cd "$dir" && maestro --device "$DEVICE_ID" test --debug-output "$dir/debug" \
     --test-output-dir "$dir/debug" "$script_dir/ipad-full-screen-apps.yaml") >"$dir/maestro.log" 2>&1; then
-    echo "iPad multitasking: Full Screen Apps selected"
+    echo "iPad multitasking: Settings flow passed"
   else
-    echo "::warning::iPad multitasking: Full Screen Apps not selected; see ipad-full-screen-apps/maestro.log"
+    echo "::warning::iPad multitasking: Settings flow failed; see ipad-full-screen-apps/maestro.log"
     tail -40 "$dir/maestro.log" || true
   fi
   xcrun simctl spawn "$DEVICE_ID" defaults read com.apple.springboard >"$dir/springboard-after.txt" 2>&1 || true
   diff "$dir/springboard-before.txt" "$dir/springboard-after.txt" >"$dir/springboard.diff" || true
   cat "$dir/springboard.diff" || true
+  if ios_full_screen_check >"$dir/check-after-settings.txt"; then
+    cat "$dir/check-after-settings.txt"
+    echo "iPad multitasking: Full Screen Apps selected"
+    return 0
+  fi
+  cat "$dir/check-after-settings.txt"
+  echo "::warning::iPad multitasking: windowing still on; writing SpringBoard's keys and rebooting"
+  for key in "${FULL_SCREEN_KEYS[@]}"; do
+    xcrun simctl spawn "$DEVICE_ID" defaults write com.apple.springboard "$key" -int 0
+  done
+  ios_reboot
+  if ios_full_screen_check >"$dir/check-after-write.txt"; then
+    cat "$dir/check-after-write.txt"
+    echo "iPad multitasking: Full Screen Apps set through SpringBoard preferences"
+    return 0
+  fi
+  cat "$dir/check-after-write.txt"
+  echo "::error::iPad multitasking: Full Screen Apps could not be set; see ipad-full-screen-apps/"
+  return 1
 }
 
 android_status_bar() {
@@ -74,27 +115,34 @@ ios_prepare() {
   xcrun simctl spawn "$DEVICE_ID" defaults write "Apple Global Domain" AppleLocale -string "$locale"
   # The simulator takes the host's zone when it boots.
   sudo -n ln -sf "/usr/share/zoneinfo/$(morning_zone)" /etc/localtime || true
-  xcrun simctl shutdown "$DEVICE_ID" || true
-  xcrun simctl boot "$DEVICE_ID"
-  xcrun simctl bootstatus "$DEVICE_ID" -b >/dev/null
+  ios_reboot
   xcrun simctl status_bar "$DEVICE_ID" override --time "9:41" --dataNetwork wifi --wifiMode active \
     --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 \
     --operatorName "" || true
   if [[ "${IOS_DEVICE:-}" == ipad ]]; then
     xcrun simctl spawn "$DEVICE_ID" defaults read com.apple.springboard >"$EVIDENCE/springboard.txt" 2>&1 || true
+    # The resize handle comes back with windowing; never take iPad screenshots with it on.
+    if ! ios_full_screen_check >"$EVIDENCE/full-screen-check.txt"; then
+      cat "$EVIDENCE/full-screen-check.txt"
+      echo "::error::iPad multitasking: windowing is on before the $lang screenshots"
+      return 1
+    fi
+    cat "$EVIDENCE/full-screen-check.txt"
   fi
   xcrun simctl uninstall "$DEVICE_ID" "$APP_ID" || true
   xcrun simctl install "$DEVICE_ID" "$APP_PATH"
+  return 0
 }
 
-if [[ "$platform" == ios && "${IOS_DEVICE:-}" == ipad ]]; then ios_full_screen_apps; fi
+if [[ "$platform" == ios && "${IOS_DEVICE:-}" == ipad ]]; then ios_full_screen_apps || exit 1; fi
 
 for lang in zh en; do
   echo "::group::store screenshots $platform $lang"
   export EVIDENCE="$root_evidence/store-$lang"
   mkdir -p "$EVIDENCE"
   if [[ "$platform" == ios ]]; then
-    if [[ "$lang" == zh ]]; then ios_prepare zh-Hant-TW zh_TW; else ios_prepare en-US en_US; fi
+    if [[ "$lang" == zh ]]; then ios_lang=(zh-Hant-TW zh_TW); else ios_lang=(en-US en_US); fi
+    ios_prepare "${ios_lang[@]}" || exit 1
   else
     adb shell pm clear "$APP_ID" >/dev/null || true
     if [[ "$lang" == zh ]]; then locale=zh-TW; else locale=en-US; fi
