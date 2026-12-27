@@ -177,6 +177,7 @@ try {
           brand: process.env.WOOWTECH_BRAND,
           platform,
           appId,
+          appVariant: process.env.APP_VARIANT ?? "development",
           passed,
           flow: retryCase ? `settings-retry-${retryCase}` : flow,
           checks,

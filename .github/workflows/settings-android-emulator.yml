@@ -34,6 +34,11 @@ on:
         type: choice
         default: settings
         options: [settings, chat]
+      app_variant:
+        description: development builds the .debug app; production builds the store app (store package id and name)
+        type: choice
+        default: development
+        options: [development, production]
   workflow_call:
     inputs:
       platform:
@@ -57,6 +62,9 @@ on:
       flow:
         type: string
         default: settings
+      app_variant:
+        type: string
+        default: development
 
 permissions:
   contents: read
@@ -75,7 +83,7 @@ jobs:
       run:
         shell: bash
     env:
-      APP_VARIANT: development
+      APP_VARIANT: ${{ inputs.app_variant || 'development' }}
       CI: "1"
       ONNXRUNTIME_NODE_INSTALL: skip
       WOOWTECH_BRAND: ${{ matrix.brand }}
@@ -124,9 +132,15 @@ jobs:
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - name: Apply brand and record candidate identity
         run: |
+          case "$APP_VARIANT" in
+            development|production) ;;
+            *) echo 'Unknown app variant.' >&2; exit 64 ;;
+          esac
           node woowtech/tools/apply-brand.mjs "$WOOWTECH_BRAND"
           mkdir -p "$EVIDENCE"
-          node -e 'const b=require("./woowtech/brands/index.cjs").appliedBrand(); console.log("APP_ID="+b.mobileAppIdDebug)' >> "$GITHUB_ENV"
+          # The store app (production) and the .debug app (development) have different package ids.
+          node -e 'const b=require("./woowtech/brands/index.cjs").appliedBrand(); console.log("APP_ID="+(process.env.APP_VARIANT==="production"?b.mobileAppId:b.mobileAppIdDebug))' >> "$GITHUB_ENV"
+          printf '%s\n' "$APP_VARIANT" > "$EVIDENCE/variant.txt"
           git rev-parse HEAD > "$EVIDENCE/source.txt"
           printf '%s\n' "$WOOWTECH_BRAND" > "$EVIDENCE/brand.txt"
       - name: Check the native runner before building
@@ -187,7 +201,24 @@ jobs:
         id: android_build
         if: matrix.platform == 'android' && inputs.android_apk_run_id == ''
         working-directory: packages/app/android
-        run: ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon --max-workers=2 -Dorg.gradle.parallel=false
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon --max-workers=2 -Dorg.gradle.parallel=false --console=plain 2>&1 | tee "$EVIDENCE/gradle.log"
+      - name: Record Android candidate identity
+        if: matrix.platform == 'android' && inputs.android_apk_run_id == ''
+        run: |
+          APK=packages/app/android/app/build/outputs/apk/release/app-release.apk
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BUILD_TOOLS/aapt2" dump badging "$APK" > "$EVIDENCE/apk-badging.txt"
+          PACKAGE=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" "$EVIDENCE/apk-badging.txt")
+          echo "APK package: $PACKAGE (expected $APP_ID)"
+          test "$PACKAGE" = "$APP_ID"
+          { grep -E '^> Task :app:minify[A-Za-z]*WithR8' "$EVIDENCE/gradle.log" || true; } > "$EVIDENCE/r8-tasks.txt"
+          MAPPING=packages/app/android/app/build/outputs/mapping/release/mapping.txt
+          if [[ -f "$MAPPING" ]]; then wc -l < "$MAPPING" > "$EVIDENCE/r8-mapping-lines.txt"; fi
+          cat "$EVIDENCE/r8-tasks.txt"
+          test -s "$EVIDENCE/r8-tasks.txt"
+          test -s "$MAPPING"
       - name: Enable KVM on isolated runner
         if: matrix.platform == 'android'
         run: |
@@ -229,6 +260,8 @@ jobs:
           APK_PATH=packages/app/android/app/build/outputs/apk/release/app-release.apk
           if [[ -n "$CANDIDATE_RUN_ID" ]]; then APK_PATH="$RUNNER_TEMP/native-apk/app-release.apk"; fi
           timeout 120 adb install "$APK_PATH"
+          timeout 15 adb shell pm list packages > "$EVIDENCE/installed-packages.txt"
+          grep -qx "package:$APP_ID" <(tr -d '\r' < "$EVIDENCE/installed-packages.txt")
           timeout 15 adb logcat -c
           if [[ -n "${MAESTRO_RETRY_CASE:-}" ]]; then export RETRY_TEST_DEVICE_OWNED=1; fi
           if [[ "$NATIVE_FLOW" == chat ]]; then export MAESTRO_FLOW=chat-native.yaml SEED_MOCK_AGENT=1; fi
@@ -266,6 +299,9 @@ jobs:
             tar -czf "$RUNNER_TEMP/ios-simulator-app.tar.gz" -C "$(dirname "$APP_PATH")" "$(basename "$APP_PATH")"
           fi
           test -n "$APP_PATH"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Info.plist" > "$EVIDENCE/ios-bundle-id.txt"
+          echo "iOS bundle id: $(cat "$EVIDENCE/ios-bundle-id.txt") (expected $APP_ID)"
+          test "$(cat "$EVIDENCE/ios-bundle-id.txt")" = "$APP_ID"
           xcrun simctl install "$DEVICE_ID" "$APP_PATH"
           if [[ -n "${MAESTRO_RETRY_CASE:-}" ]]; then export RETRY_TEST_DEVICE_OWNED=1; fi
           node --import tsx packages/app/maestro/ci/run-native.mjs ios
