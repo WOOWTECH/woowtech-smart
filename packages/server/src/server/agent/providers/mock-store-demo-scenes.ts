@@ -89,14 +89,13 @@ const COPY = {
       prompt: "在感測器設定加上客廳的溫濕度感測器",
       title: "新增客廳感測器",
       marker: ".*config/sensors.json.*",
-      intro:
-        "要加入客廳的溫濕度感測器，需要修改 `config/sensors.json`，每 60 秒回報一次溫度和濕度。",
+      intro: "要加入客廳感測器，需要修改 `config/sensors.json`：",
     },
     plan: {
       prompt: "幫我規劃新手上路文件，先給我看計畫再動手",
       title: "新手上路文件",
       marker: ".*getting-started.*",
-      intro: "我看過 `docs/` 了，這是我建議的做法，確認後我再開始寫：",
+      intro: "這是我建議的做法，確認後再開始：",
       plan: [
         "## 新手上路文件",
         "",
@@ -128,14 +127,13 @@ const COPY = {
       prompt: "Add the living room climate sensor to the sensor config",
       title: "Living room sensor",
       marker: ".*config/sensors.json.*",
-      intro:
-        "To add the living room climate sensor I need to edit `config/sensors.json`. It will report temperature and humidity every 60 seconds.",
+      intro: "I need to edit `config/sensors.json` to add the sensor:",
     },
     plan: {
       prompt: "Plan a getting started guide. Show me the plan before you start",
       title: "Getting started guide",
       marker: ".*getting-started.*",
-      intro: "I read through `docs/`. Here is what I suggest; I'll start once you approve:",
+      intro: "Here is my plan. I'll start once you approve:",
       plan: [
         "## Getting started guide",
         "",

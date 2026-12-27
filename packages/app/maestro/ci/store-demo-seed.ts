@@ -224,21 +224,35 @@ export async function seedStoreDemo(options: {
 
     // A terminal in the dashboard workspace with a short prompt and a few git commands.
     const terminal = await client
-      .createTerminal(dashboard, "zsh", undefined, { workspaceId: workspaces.dashboard })
+      .createTerminal(dashboard, "terminal", undefined, { workspaceId: workspaces.dashboard })
       .catch(() => null);
     if (terminal?.terminal) {
       const id = terminal.terminal.id;
       await client.subscribeTerminal(id).catch(() => undefined);
       client.sendTerminalInput(id, { type: "resize", rows: 40, cols: 46 });
       const type = (data: string) => client.sendTerminalInput(id, { type: "input", data });
+      // Type each command only once the shell shows its prompt, so nothing is typed ahead and
+      // echoed out of order (a cold bash on the macOS runner takes a few seconds to start).
+      const screen = async () =>
+        (await client.captureTerminal(id, { stripAnsi: true }).catch(() => ({ lines: [] }))).lines
+          .map((line) => line.trimEnd())
+          .filter((line) => line.length > 0);
+      const waitFor = async (ready: (lines: string[]) => boolean) => {
+        for (let attempt = 0; attempt < 60; attempt += 1) {
+          if (ready(await screen())) return;
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+      };
+      await waitFor((lines) => lines.length > 0);
+      await new Promise((resolve) => setTimeout(resolve, 1000));
       type("PS1='\\W $ '; PROMPT='%1~ $ '; clear\r");
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      type("git log --oneline -3\r");
-      await new Promise((resolve) => setTimeout(resolve, 800));
-      type("git status --short\r");
-      await new Promise((resolve) => setTimeout(resolve, 800));
-      type("git diff --stat\r");
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const atDemoPrompt = (lines: string[]) => /dashboard \$$/.test(lines.at(-1) ?? "");
+      await waitFor(atDemoPrompt);
+      for (const command of ["git log --oneline -3", "git status --short", "git diff --stat"]) {
+        const before = (await screen()).length;
+        type(`${command}\r`);
+        await waitFor((lines) => lines.length > before + 1 && atDemoPrompt(lines));
+      }
       env.TERMINAL_URL = link(
         buildHostWorkspaceOpenRoute(options.serverId, workspaces.dashboard!, `terminal:${id}`),
       );

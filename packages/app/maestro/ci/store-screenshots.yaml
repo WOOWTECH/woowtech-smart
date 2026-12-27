@@ -94,6 +94,10 @@ appId: ${APP_ID}
     optional: true
 - waitForAnimationToEnd:
     timeout: 5000
+# Expanding pushes the last line under the jump-to-bottom button; scroll to the end.
+- scroll
+- waitForAnimationToEnd:
+    timeout: 5000
 - takeScreenshot: 02b-chat-tools
 
 # 05 changes: the explorer with the working tree diff of the same workspace.
@@ -183,12 +187,16 @@ appId: ${APP_ID}
 - takeScreenshot: 06-sidebar
 
 # 10 task board from the sidebar (better-paseo; the iOS store build has no plugins).
-- tapOn:
-    text: "^(Tasks|任務|任務看板|看板)$"
-    optional: true
-- waitForAnimationToEnd:
-    timeout: 8000
-- takeScreenshot: 10-tasks
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          text: "^(Tasks|任務|任務看板|看板)$"
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 8000
+      - takeScreenshot: 10-tasks
 
 # 08 notification settings.
 - openLink: ${NOTIFICATIONS_URL}
