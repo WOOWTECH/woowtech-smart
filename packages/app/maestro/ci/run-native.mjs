@@ -55,7 +55,7 @@ const FLOW_CHECKS = {
     "direct host connection",
     "two home tiles share a row",
     "touch-sized sidebar plus",
-    "History pending badge beside the title",
+    "History pending badge clear of the title",
   ],
 };
 const IOS_SETTINGS_CHECKS = {

@@ -5,6 +5,7 @@ import {
   Pressable,
   RefreshControl,
   FlatList,
+  type LayoutChangeEvent,
   type ListRenderItem,
   type PressableStateCallbackType,
 } from "react-native";
@@ -50,6 +51,13 @@ const DATE_SECTION_ORDER = [
 ] as const satisfies readonly DateSectionKey[];
 
 const HISTORY_MATCH_OPTIONS = { typoTolerant: true } as const;
+
+// woowtech smart: below these widths a wide-layout list (an iPad in portrait with the sidebar
+// docked) cannot fit the project, branch and time columns (132 + 132 + 72 points plus gaps, and the
+// host column's 120 + 28 when shown) beside about 300 points of workspace, title and badges. There
+// the rows use the phone's two-line layout instead of squeezing the columns into slivers.
+const COMPACT_ROWS_BELOW_WIDTH = 700;
+const COMPACT_ROWS_WITH_HOST_BELOW_WIDTH = 850;
 
 type FlatListItem =
   | { type: "header"; key: string; section: DateSectionKey }
@@ -351,6 +359,14 @@ export function AgentList({
   const [actionAgent, setActionAgent] = useState<AggregatedAgent | null>(null);
   const isMobile = useIsCompactFormFactor();
   const { archiveAgent } = useArchiveAgent();
+  const [listWidth, setListWidth] = useState(0);
+  const handleListLayout = useCallback((event: LayoutChangeEvent) => {
+    setListWidth(event.nativeEvent.layout.width);
+  }, []);
+  const compactRows =
+    isMobile ||
+    (listWidth > 0 &&
+      listWidth < (showHostColumn ? COMPACT_ROWS_WITH_HOST_BELOW_WIDTH : COMPACT_ROWS_BELOW_WIDTH));
 
   const actionClient = useSessionStore((state) =>
     actionAgent?.serverId ? (state.sessions[actionAgent.serverId]?.client ?? null) : null,
@@ -446,7 +462,7 @@ export function AgentList({
         <SessionRow
           agent={item.agent}
           search={search}
-          isMobile={isMobile}
+          isMobile={compactRows}
           selectedAgentId={selectedAgentId}
           showAttentionIndicator={showAttentionIndicator}
           showHostColumn={showHostColumn}
@@ -458,7 +474,7 @@ export function AgentList({
     [
       handleAgentLongPress,
       handleAgentPress,
-      isMobile,
+      compactRows,
       search,
       selectedAgentId,
       showAttentionIndicator,
@@ -500,6 +516,7 @@ export function AgentList({
       <FlatList
         data={flatItems}
         style={styles.list}
+        onLayout={handleListLayout}
         contentContainerStyle={styles.listContent}
         keyExtractor={keyExtractor}
         renderItem={renderItem}
