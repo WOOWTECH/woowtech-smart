@@ -8,6 +8,7 @@ unset ADB_TRACE
 platform="$1"
 : "${EVIDENCE:?}" "${APP_ID:?}" "${STORE_SHOTS:?}"
 root_evidence="$EVIDENCE"
+script_dir=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$STORE_SHOTS"
 status=0
 
@@ -17,6 +18,26 @@ if [[ "$platform" == ios ]]; then
 else
   echo "MacBook Pro" | sudo -n tee /proc/sys/kernel/hostname >/dev/null || true
 fi
+
+# iPadOS 26 simulators start in "Windowed Apps", whose resize handle (a grey arc in the bottom-right
+# corner) lands in every screenshot. Pick Full Screen Apps once in Settings, before the language
+# reboots, which keep it. The app's own Info.plist is left alone. SpringBoard's preferences before
+# and after are kept so the key behind the setting is on record.
+ios_full_screen_apps() {
+  local dir="$root_evidence/ipad-full-screen-apps"
+  mkdir -p "$dir"
+  xcrun simctl spawn "$DEVICE_ID" defaults read com.apple.springboard >"$dir/springboard-before.txt" 2>&1 || true
+  if (cd "$dir" && maestro --device "$DEVICE_ID" test --debug-output "$dir/debug" \
+    --test-output-dir "$dir/debug" "$script_dir/ipad-full-screen-apps.yaml") >"$dir/maestro.log" 2>&1; then
+    echo "iPad multitasking: Full Screen Apps selected"
+  else
+    echo "::warning::iPad multitasking: Full Screen Apps not selected; see ipad-full-screen-apps/maestro.log"
+    tail -40 "$dir/maestro.log" || true
+  fi
+  xcrun simctl spawn "$DEVICE_ID" defaults read com.apple.springboard >"$dir/springboard-after.txt" 2>&1 || true
+  diff "$dir/springboard-before.txt" "$dir/springboard-after.txt" >"$dir/springboard.diff" || true
+  cat "$dir/springboard.diff" || true
+}
 
 android_status_bar() {
   adb shell settings put global sysui_demo_allowed 1
@@ -59,9 +80,14 @@ ios_prepare() {
   xcrun simctl status_bar "$DEVICE_ID" override --time "9:41" --dataNetwork wifi --wifiMode active \
     --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 \
     --operatorName "" || true
+  if [[ "${IOS_DEVICE:-}" == ipad ]]; then
+    xcrun simctl spawn "$DEVICE_ID" defaults read com.apple.springboard >"$EVIDENCE/springboard.txt" 2>&1 || true
+  fi
   xcrun simctl uninstall "$DEVICE_ID" "$APP_ID" || true
   xcrun simctl install "$DEVICE_ID" "$APP_PATH"
 }
+
+if [[ "$platform" == ios && "${IOS_DEVICE:-}" == ipad ]]; then ios_full_screen_apps; fi
 
 for lang in zh en; do
   echo "::group::store screenshots $platform $lang"
