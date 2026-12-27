@@ -10,6 +10,7 @@ import { connectSeedClient, type SeedDaemonClient } from "../../e2e/support/help
 import {
   buildHostAgentDetailRoute,
   buildHostWorkspaceOpenRoute,
+  encodeFilePathForPathSegment,
 } from "../../src/utils/host-routes";
 import {
   storeDemoSceneText,
@@ -213,7 +214,8 @@ export async function seedStoreDemo(options: {
         initialPrompt: text.prompt,
       });
       if (scene === "chat") {
-        await client.waitForFinish(agent.id, 30_000).catch(() => undefined);
+        // The chat turn spreads its items over about 45 s (see mock-store-demo-scenes.ts).
+        await client.waitForFinish(agent.id, 120_000).catch(() => undefined);
       } else {
         await new Promise((resolve) => setTimeout(resolve, 1500));
       }
@@ -261,6 +263,14 @@ export async function seedStoreDemo(options: {
         buildHostWorkspaceOpenRoute(options.serverId, workspaces.dashboard!, "terminal:none"),
       );
     }
+    // 05b: the changed file itself, opened as a file tab in the dashboard workspace.
+    env.FILE_URL = link(
+      buildHostWorkspaceOpenRoute(
+        options.serverId,
+        workspaces.dashboard!,
+        `file:${encodeFilePathForPathSegment("src/widgets/TemperatureCard.tsx")}`,
+      ),
+    );
     env.NOTIFICATIONS_URL = link("/settings/notifications");
     env.TASKS_URL = link(`/h/${options.serverId}/plugin/better-paseo/surface/tasks`);
     return {

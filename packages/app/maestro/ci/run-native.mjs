@@ -114,6 +114,9 @@ try {
     ); // A zh-TW app makes Gboard type Zhuyin, which swallows the typed host address. The flow asks
     // this hook to switch the app's locale to en-US while it types, then back.
     storeDemo.env.HOOK_URL = await startStoreLocaleHook(platform, storeDemo);
+    // The iPad keeps its sidebar docked; the flow shows History there instead of the drawer.
+    storeDemo.env.IS_IPAD =
+      platform === "ios" && process.env.IOS_DEVICE === "ipad" ? "true" : "false";
   }
   if (platform === "android") {
     await execute("adb", [...adbDeviceArgs(), "reverse", `tcp:${testPort}`, `tcp:${testPort}`], {

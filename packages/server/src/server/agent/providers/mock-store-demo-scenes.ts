@@ -41,22 +41,18 @@ const TEMPERATURE_DIFF = [
   " }",
 ].join("\n");
 
+// Short enough that the whole permission card fits on a phone without scrolling.
 const SENSOR_DIFF = [
   "diff --git a/config/sensors.json b/config/sensors.json",
   "--- a/config/sensors.json",
   "+++ b/config/sensors.json",
-  "@@ -8,6 +8,13 @@",
-  '     "kitchen-temp": { "type": "temperature", "room": "kitchen" },',
-  '     "bedroom-temp": { "type": "temperature", "room": "bedroom" },',
-  '+    "living-room-climate": {',
+  "@@ -9,3 +9,7 @@",
+  '     "bedroom-temp": { "type": "temperature" },',
+  '+    "living-room": {',
   '+      "type": "climate",',
-  '+      "room": "living-room",',
-  '+      "metrics": ["temperature", "humidity"],',
-  '+      "interval": 60',
+  '+      "metrics": ["temperature", "humidity"]',
   "+    },",
-  '     "front-door": { "type": "contact", "room": "hallway" }',
-  "   }",
-  " }",
+  '     "front-door": { "type": "contact" }',
 ].join("\n");
 
 const TEST_OUTPUT = [
@@ -68,80 +64,80 @@ const TEST_OUTPUT = [
   "   Duration  1.32s",
 ].join("\n");
 
+// Prompts, intros and plan steps stay one line each on a phone so every scene fits on one
+// screen: an overflowing chat scrolls its first lines under the translucent header.
 const COPY = {
   zh: {
     chat: {
-      prompt: "把儀表板的溫度改成攝氏顯示，改完跑一下測試",
+      prompt: "溫度改成攝氏，改完跑測試",
       title: "溫度改成攝氏",
       marker: ".*要不要順便.*",
-      intro: "好，我先找出溫度是在哪裡格式化的。",
+      intro: "我先找出溫度在哪裡格式化。",
       done: [
         "改好了：",
         "",
-        "- 溫度卡片改用攝氏，保留一位小數（例如 23.5 °C）",
-        "- 新增 `formatCelsius()`，並補上 4 個測試",
+        "- 溫度改用攝氏，保留一位小數",
+        "- 新增 `formatCelsius()` 和 4 個測試",
         "- `npm test` 全部通過（12 項）",
         "",
-        "要不要順便把濕度也改成百分比顯示？",
+        "要不要順便把濕度改成百分比？",
       ].join("\n"),
     },
     permission: {
-      prompt: "在感測器設定加上客廳的溫濕度感測器",
+      prompt: "加上客廳的溫濕度感測器",
       title: "新增客廳感測器",
       marker: ".*config/sensors.json.*",
-      intro: "要加入客廳感測器，需要修改 `config/sensors.json`：",
+      intro: "需要修改 `config/sensors.json`：",
     },
     plan: {
-      prompt: "幫我規劃新手上路文件，先給我看計畫再動手",
+      prompt: "先規劃新手上路文件給我看",
       title: "新手上路文件",
       marker: ".*getting-started.*",
-      intro: "這是我建議的做法，確認後再開始：",
+      intro: "這是我建議的做法：",
       plan: [
         "## 新手上路文件",
         "",
-        "1. 盤點 `docs/` 現有的安裝說明，列出重複和過期的段落",
-        "2. 新增 `docs/getting-started.md`：安裝、配對、建立第一個專案",
-        "3. 每個步驟附上畫面說明和常見問題",
+        "1. 盤點 `docs/` 現有的安裝說明",
+        "2. 新增 `docs/getting-started.md`",
+        "3. 寫安裝、配對和第一個專案",
         "4. README 改成連到新文件",
-        "5. 跑一次連結檢查，確認沒有失效的連結",
       ].join("\n"),
     },
   },
   en: {
     chat: {
-      prompt: "Switch the dashboard temperatures to Celsius, then run the tests",
+      prompt: "Switch temperatures to Celsius",
       title: "Celsius temperatures",
       marker: ".*Want me to.*",
-      intro: "Sure. First I'll find where the temperature gets formatted.",
+      intro: "Let me find the formatter first.",
       done: [
         "Done:",
         "",
-        "- The temperature card now shows Celsius with one decimal (e.g. 23.5 °C)",
-        "- Added `formatCelsius()` with 4 new tests",
+        "- Temperatures show °C with one decimal",
+        "- Added `formatCelsius()` and 4 tests",
         "- `npm test` passes (12 tests)",
         "",
-        "Want me to show humidity as a percentage too?",
+        "Want me to show humidity as % too?",
       ].join("\n"),
     },
     permission: {
-      prompt: "Add the living room climate sensor to the sensor config",
+      prompt: "Add a living room climate sensor",
       title: "Living room sensor",
       marker: ".*config/sensors.json.*",
-      intro: "I need to edit `config/sensors.json` to add the sensor:",
+      intro: "I'll edit `config/sensors.json`:",
     },
     plan: {
-      prompt: "Plan a getting started guide. Show me the plan before you start",
+      prompt: "Plan a getting started guide",
       title: "Getting started guide",
       marker: ".*getting-started.*",
-      intro: "Here is my plan. I'll start once you approve:",
+      intro: "Here is my plan:",
       plan: [
         "## Getting started guide",
         "",
-        "1. Review the setup notes in `docs/` and list duplicated or outdated sections",
-        "2. Add `docs/getting-started.md`: install, pair, create your first project",
-        "3. Explain each step with screenshots and common questions",
-        "4. Point the README at the new guide",
-        "5. Run a link check so no links are broken",
+        "1. Review the setup notes in `docs/`",
+        "2. Add `docs/getting-started.md`",
+        "3. Cover install, pairing, first steps",
+        "4. Link the new guide from the README",
       ].join("\n"),
     },
   },
@@ -162,6 +158,8 @@ export interface StoreDemoScript {
   permission?: Omit<AgentPermissionRequest, "id" | "provider">;
   /** Final text when the turn completes; absent while a permission stays pending. */
   finalText?: string;
+  /** Spread the items over this long so the turn footer shows a realistic "worked for". */
+  durationMs?: number;
 }
 
 function toolCall(
@@ -187,11 +185,6 @@ export function matchStoreDemoScript(promptText: string, turnId: string): StoreD
       return {
         items: [
           message("intro", copy.chat.intro),
-          toolCall(`${turnId}:read`, "read", {
-            type: "read",
-            filePath: "src/widgets/TemperatureCard.tsx",
-            content: TEMPERATURE_DIFF,
-          }),
           toolCall(`${turnId}:grep`, "grep", {
             type: "search",
             query: "formatFahrenheit",
@@ -229,17 +222,12 @@ export function matchStoreDemoScript(promptText: string, turnId: string): StoreD
           message("done", copy.chat.done),
         ],
         finalText: copy.chat.done,
+        durationMs: 48_000,
       };
     }
     if (text === copy.permission.prompt) {
       return {
-        items: [
-          message("intro", copy.permission.intro),
-          toolCall(`${turnId}:read`, "read", {
-            type: "read",
-            filePath: "config/sensors.json",
-          }),
-        ],
+        items: [message("intro", copy.permission.intro)],
         permission: {
           name: "Edit",
           kind: "tool",
@@ -267,7 +255,6 @@ export function matchStoreDemoScript(promptText: string, turnId: string): StoreD
           name: "MockPlanApproval",
           kind: "plan",
           title: "Plan",
-          description: "Review the proposed plan before implementation starts.",
           input: { plan: copy.plan.plan },
           actions: [
             {

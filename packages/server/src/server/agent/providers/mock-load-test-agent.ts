@@ -1323,13 +1323,24 @@ export class MockLoadTestAgentSession implements AgentSession {
   }
 
   private scheduleStoreDemoTurn(turn: ActiveTurn, script: StoreDemoScript): void {
-    turn.timer = setTimeout(() => {
+    // Items are emitted one by one, spread over durationMs, so their timeline timestamps give
+    // the finished turn a realistic "worked for" instead of 0 seconds.
+    const stepMs = script.durationMs ? Math.round(script.durationMs / script.items.length) : 0;
+    let next = 0;
+    const step = () => {
       if (this.activeTurn !== turn) return;
       this.clearTurnTimer(turn);
       this.emitTurnStarted(turn);
-      for (const item of script.items) {
+      while (next < script.items.length) {
+        const item = script.items[next]!;
+        next += 1;
         if (item.type === "assistant_message") turn.emittedTokens += item.text.length;
         this.emitTimeline(turn.turnId, item);
+        if (stepMs > 0 && next < script.items.length) {
+          turn.timer = setTimeout(step, stepMs);
+          turn.timer.unref?.();
+          return;
+        }
       }
       if (script.permission) {
         const request: AgentPermissionRequest = {
@@ -1348,7 +1359,8 @@ export class MockLoadTestAgentSession implements AgentSession {
       }
       turn.cycle = 40;
       this.finishTurnWithText(turn, script.finalText ?? "");
-    }, 0);
+    };
+    turn.timer = setTimeout(step, stepMs > 0 ? Math.min(stepMs, 2_000) : 0);
     turn.timer.unref?.();
   }
 

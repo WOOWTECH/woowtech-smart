@@ -112,14 +112,23 @@ appId: ${APP_ID}
     timeout: 5000
 - takeScreenshot: 05-changes
 - tapOn:
-    text: ".*TemperatureCard.*"
+    id: workspace-explorer-toggle
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 3000
+
+# 05b: the changed file itself in a file tab (tapping a diff line opens a review comment).
+- openLink: ${FILE_URL}
+- tapOn:
+    text: "^(Open|打開|開啟)$"
+    optional: true
+- extendedWaitUntil:
+    visible: ".*formatCelsius.*"
+    timeout: 30000
     optional: true
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: 05b-changes-file
-- tapOn:
-    id: workspace-explorer-toggle
-    optional: true
 
 # 03 permission: pending edit with its diff.
 - openLink: ${PERMISSION_URL}
@@ -147,7 +156,8 @@ appId: ${APP_ID}
     timeout: 5000
 - takeScreenshot: 04-plan
 
-# 06 sidebar with projects, from the chat workspace so it is the selected row.
+# 06: phones open the sidebar with the projects, from the chat workspace so it is the selected
+# row. The iPad sidebar is always docked (already in 02), so the iPad shows History instead.
 - openLink: ${CHAT_URL}
 - tapOn:
     text: "^(Open|打開|開啟)$"
@@ -158,20 +168,40 @@ appId: ${APP_ID}
     optional: true
 - runFlow:
     when:
-      notVisible:
-        id: sidebar-settings
+      true: ${IS_IPAD == "true"}
     commands:
       - tapOn:
-          id: menu-button
+          id: sidebar-sessions
           optional: true
-- extendedWaitUntil:
-    visible:
-      id: sidebar-settings
-    timeout: 20000
-    optional: true
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: 06-sidebar
+      - extendedWaitUntil:
+          visible:
+            id: sessions-host-filter-trigger
+          timeout: 20000
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - takeScreenshot: 06-history
+- runFlow:
+    when:
+      true: ${IS_IPAD != "true"}
+    commands:
+      # The menu tap can land while the chat is still settling; retry until the drawer is open.
+      - repeat:
+          times: 4
+          while:
+            notVisible:
+              id: sidebar-schedules
+          commands:
+            - tapOn:
+                id: menu-button
+                optional: true
+            - waitForAnimationToEnd:
+                timeout: 3000
+      - assertVisible:
+          id: sidebar-schedules
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - takeScreenshot: 06-sidebar
 
 # 10 task board from the sidebar (better-paseo; the iOS store build has no plugins).
 - runFlow:
@@ -194,7 +224,8 @@ appId: ${APP_ID}
     timeout: 5000
 - takeScreenshot: 08-notifications
 
-# 07 terminal.
+# 07 terminal. The iPad opens the on-screen keyboard with the terminal; hide it with the
+# terminal's own toggle first, then the system command, neither of which may fail the flow.
 - openLink: ${TERMINAL_URL}
 - tapOn:
     text: "^(Open|打開|開啟)$"
@@ -205,14 +236,21 @@ appId: ${APP_ID}
     optional: true
 - waitForAnimationToEnd:
     timeout: 5000
-- takeScreenshot: 07-terminal
-# Last in the flow: hiding the iPad's on-screen keyboard is the one step that may fail.
+- runFlow:
+    when:
+      visible: "Hide keyboard"
+    commands:
+      - tapOn:
+          text: "Hide keyboard"
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 5000
 - runFlow:
     when:
       platform: iOS
     commands:
-      - hideKeyboard
+      - hideKeyboard:
+          optional: true
       - waitForAnimationToEnd:
           timeout: 5000
-      - takeScreenshot: 07b-terminal-no-keyboard
-
+- takeScreenshot: 07-terminal
