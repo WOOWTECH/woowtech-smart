@@ -52,6 +52,32 @@ export function collectNotificationPluginIds(
   return collectNotificationPlugins({ installedPlugins, mutedPluginIds }).map((entry) => entry.id);
 }
 
+// woowtech smart: built-in plugins listed by the name the app gives their feature, not by
+// upstream's plugin id or name (Better Paseo is the Tasks board).
+const BUILTIN_PLUGIN_NAME_KEYS: ReadonlyMap<string, string> = new Map([
+  ["better-paseo", "woowtech.notificationSettings.builtinPluginNames.betterPaseo"],
+]);
+
+/** The translation key of a built-in plugin's display name, or null for any other plugin. */
+export function builtinNotificationPluginNameKey(pluginId: string): string | null {
+  return BUILTIN_PLUGIN_NAME_KEYS.get(pluginId) ?? null;
+}
+
+/**
+ * The master switch's hint. Where the app shows no plugin section (iOS, CF-1) it does not
+ * mention plugins.
+ */
+export function notificationsMasterHintKey(enabled: boolean, pluginsShown: boolean): string {
+  if (pluginsShown) {
+    return enabled
+      ? "settings.notifications.enabled.description"
+      : "settings.notifications.enabled.pausedDescription";
+  }
+  return enabled
+    ? "woowtech.notificationSettings.enabledDescriptionWithoutPlugins"
+    : "woowtech.notificationSettings.pausedDescriptionWithoutPlugins";
+}
+
 export function setNotificationEventEnabled(
   preferences: NotificationPreferences,
   eventKey: NotificationEventKey,

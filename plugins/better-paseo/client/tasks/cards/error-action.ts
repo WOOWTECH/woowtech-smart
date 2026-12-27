@@ -102,14 +102,14 @@ export function errorAction(
     )
   ) {
     return language === "zh-TW"
-      ? "檢查錯誤詳情中的權限和資源訪問設定，再重試。"
+      ? "檢查錯誤詳情中的權限和資源存取設定，再重試。"
       : zh
         ? "检查错误详情中的权限和资源访问设置，再重试。"
         : "Check the permissions and resource access in the error details, then retry.";
   }
   if (/model_not_found|resource_not_found|model (?:is )?(?:not found|unavailable)/i.test(error)) {
     return language === "zh-TW"
-      ? "檢查模型名稱和帳號訪問權限，必要時更換模型。"
+      ? "檢查模型名稱和帳號存取權限，必要時更換模型。"
       : zh
         ? "检查模型名称和账户访问权限，必要时更换模型。"
         : "Check the model name and account access; select another model if needed.";
@@ -123,7 +123,7 @@ export function errorAction(
   }
   if (/sandbox_error|mcp_server_startup_failed/i.test(error)) {
     return language === "zh-TW"
-      ? "檢查執行環境及相關服務的設定和日誌，修正後重試。"
+      ? "檢查執行環境及相關服務的設定和記錄，修正後重試。"
       : zh
         ? "检查运行环境及相关服务的配置和日志，修正后重试。"
         : "Check the environment and related service configuration and logs, then retry.";
@@ -152,7 +152,7 @@ export function errorAction(
   }
   if (/provider exited|process exited|process terminated/i.test(error)) {
     return language === "zh-TW"
-      ? "檢視錯誤詳情和執行日誌，處理退出原因後繼續。"
+      ? "檢視錯誤詳情和執行記錄，處理結束原因後繼續。"
       : zh
         ? "查看错误详情和运行日志，处理退出原因后继续。"
         : "Check the error details and runtime logs, resolve the exit cause, and continue.";

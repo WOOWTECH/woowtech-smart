@@ -729,6 +729,26 @@ const NOTIFICATION_DISPLAY_ZH_TW: typeof NOTIFICATION_DISPLAY_ENGLISH = {
   openSettings: "打開通知設定",
 };
 
+// Settings > Notifications. The iOS app has no plugin section (CF-1), so its master switch does
+// not mention plugins. Built-in plugins are listed by the name the app gives their feature, never
+// by upstream's plugin name (Better Paseo is the Tasks board).
+const NOTIFICATION_SETTINGS_ENGLISH = {
+  enabledDescriptionWithoutPlugins:
+    "Receive notifications from agents and terminals on this device",
+  pausedDescriptionWithoutPlugins: "All notifications are paused on this device",
+  builtinPluginNames: {
+    betterPaseo: "Tasks board",
+  },
+};
+
+const NOTIFICATION_SETTINGS_ZH_TW: typeof NOTIFICATION_SETTINGS_ENGLISH = {
+  enabledDescriptionWithoutPlugins: "在此裝置上接收來自 Agent 和終端機的通知",
+  pausedDescriptionWithoutPlugins: "此裝置上的所有通知均已暫停",
+  builtinPluginNames: {
+    betterPaseo: "任務看板",
+  },
+};
+
 const NOTIFICATION_BANNER_CHECK_ENGLISH = {
   idleTitle: "Check that notifications show up",
   idleDescription:
@@ -1493,6 +1513,14 @@ function agentStreamCopyFor(language: string) {
   };
 }
 
+// Settings > Notifications (components/settings/notifications-model.ts).
+function notificationSettingsCopyFor(language: string) {
+  return {
+    notificationSettings:
+      language === "zh-TW" ? NOTIFICATION_SETTINGS_ZH_TW : NOTIFICATION_SETTINGS_ENGLISH,
+  };
+}
+
 /** The fork's own text in `language`. A language upstream adds later reads English. */
 export function woowtechCopyFor(language: string) {
   return withProductNames({
@@ -1522,6 +1550,7 @@ export function woowtechCopyFor(language: string) {
     ...daemonTextCopyFor(language),
     ...legalCopyFor(language),
     ...agentStreamCopyFor(language),
+    ...notificationSettingsCopyFor(language),
     ...pairingCopyFor(language),
   });
 }

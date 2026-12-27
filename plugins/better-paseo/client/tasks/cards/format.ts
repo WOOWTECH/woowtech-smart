@@ -350,7 +350,7 @@ export function formatCardError(
     )
   )
     return language === "zh-TW"
-      ? "Claude 訪問權限不足"
+      ? "Claude 存取權限不足"
       : zh
         ? "Claude 访问权限不足"
         : "Claude access denied";
@@ -384,7 +384,7 @@ export function formatCardError(
     )
   )
     return language === "zh-TW"
-      ? "連接失敗或超時"
+      ? "連線失敗或逾時"
       : zh
         ? "连接失败或超时"
         : "Connection failed or timed out";
@@ -510,7 +510,7 @@ function formatProviderError(
     )
   )
     return language === "zh-TW"
-      ? "連接失敗或超時"
+      ? "連線失敗或逾時"
       : zh
         ? "连接失败或超时"
         : "Connection failed or timed out";

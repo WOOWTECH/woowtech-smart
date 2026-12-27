@@ -1658,7 +1658,7 @@ function TaskCardViewImpl(given: TaskCardViewProps) {
     const label =
       props.todo.source === "plan"
         ? language === "zh-TW"
-          ? `${props.todo.total} 項計劃`
+          ? `${props.todo.total} 項計畫`
           : language === "zh"
             ? `${props.todo.total} 项计划`
             : `${props.todo.total} plan ${props.todo.total === 1 ? "step" : "steps"}`

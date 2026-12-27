@@ -6,8 +6,10 @@ import { StyleSheet } from "react-native-unistyles";
 import { normalizeNotificationPreferences } from "@getpaseo/protocol/notification-preferences";
 import { SettingsSection } from "@/components/settings/headings/settings-section";
 import {
+  builtinNotificationPluginNameKey,
   collectNotificationPlugins,
   hasConnectedHostMissingPushPreferences,
+  notificationsMasterHintKey,
   setNotificationEventEnabled,
   setNotificationPluginMuted,
   type NotificationEventKey,
@@ -19,6 +21,7 @@ import { DesktopNotificationsSection } from "@/desktop/components/desktop-notifi
 import { useAppSettings } from "@/hooks/use-settings";
 import { useConfiguredPluginsAcrossHosts } from "@/plugins/plugin-list";
 import { useInstalledPlugins } from "@/plugins/registry";
+import { pluginClientCodeAllowed } from "@/plugins/woowtech-ios-plugin-policy";
 import { useHosts } from "@/runtime/host-runtime";
 import { useSessionStore } from "@/stores/session-store";
 import { settingsStyles } from "@/styles/settings";
@@ -81,6 +84,7 @@ function EventSwitchRow({
 interface PluginSwitchRowProps {
   pluginId: string;
   label: string;
+  showId: boolean;
   muted: boolean;
   disabled: boolean;
   onToggleMuted: (pluginId: string, muted: boolean) => void;
@@ -89,6 +93,7 @@ interface PluginSwitchRowProps {
 function PluginSwitchRow({
   pluginId,
   label,
+  showId,
   muted,
   disabled,
   onToggleMuted,
@@ -104,7 +109,9 @@ function PluginSwitchRow({
     <View style={[settingsStyles.row, settingsStyles.rowBorder]}>
       <View style={settingsStyles.rowContent}>
         <Text style={settingsStyles.rowTitle}>{label}</Text>
-        {label !== pluginId ? <Text style={settingsStyles.rowHint}>{pluginId}</Text> : null}
+        {showId && label !== pluginId ? (
+          <Text style={settingsStyles.rowHint}>{pluginId}</Text>
+        ) : null}
       </View>
       <Switch
         value={!muted}
@@ -208,10 +215,8 @@ export function NotificationsSection() {
               <Text style={settingsStyles.rowTitle}>
                 {t("settings.notifications.enabled.label")}
               </Text>
-              <Text style={settingsStyles.rowHint}>
-                {preferences.enabled
-                  ? t("settings.notifications.enabled.description")
-                  : t("settings.notifications.enabled.pausedDescription")}
+              <Text style={settingsStyles.rowHint} testID="notifications-master-hint">
+                {t(notificationsMasterHintKey(preferences.enabled, pluginClientCodeAllowed))}
               </Text>
             </View>
             <Switch
@@ -253,51 +258,58 @@ export function NotificationsSection() {
         </View>
       </SettingsSection>
 
-      <SettingsSection
-        title={t("settings.notifications.plugins.title")}
-        testID="notifications-plugins-section"
-      >
-        <View style={subCardStyle} testID="notifications-plugins-card">
-          <View style={settingsStyles.row}>
-            <View style={settingsStyles.rowContent}>
-              <Text style={settingsStyles.rowTitle}>
-                {t("settings.notifications.plugins.enabled.label")}
-              </Text>
-              <Text style={settingsStyles.rowHint}>
-                {t("settings.notifications.plugins.enabled.description")}
-              </Text>
-            </View>
-            <Switch
-              value={preferences.plugins.enabled}
-              onValueChange={handlePluginsEnabledChange}
-              disabled={!preferences.enabled}
-              accessibilityLabel={t("settings.notifications.plugins.enabled.label")}
-              testID="notifications-plugins-enabled-switch"
-            />
-          </View>
-          {showEmptyPluginsRow ? (
-            <View style={[settingsStyles.row, settingsStyles.rowBorder]}>
+      {/* woowtech smart (CF-1): the iOS app has no plugin UI, so no plugin section either. */}
+      {pluginClientCodeAllowed ? (
+        <SettingsSection
+          title={t("settings.notifications.plugins.title")}
+          testID="notifications-plugins-section"
+        >
+          <View style={subCardStyle} testID="notifications-plugins-card">
+            <View style={settingsStyles.row}>
               <View style={settingsStyles.rowContent}>
-                <Text style={settingsStyles.rowHint} testID="notifications-plugins-empty">
-                  {t("settings.notifications.plugins.empty")}
+                <Text style={settingsStyles.rowTitle}>
+                  {t("settings.notifications.plugins.enabled.label")}
+                </Text>
+                <Text style={settingsStyles.rowHint}>
+                  {t("settings.notifications.plugins.enabled.description")}
                 </Text>
               </View>
+              <Switch
+                value={preferences.plugins.enabled}
+                onValueChange={handlePluginsEnabledChange}
+                disabled={!preferences.enabled}
+                accessibilityLabel={t("settings.notifications.plugins.enabled.label")}
+                testID="notifications-plugins-enabled-switch"
+              />
             </View>
-          ) : null}
-          {showPluginRows
-            ? plugins.map((plugin) => (
-                <PluginSwitchRow
-                  key={plugin.id}
-                  pluginId={plugin.id}
-                  label={plugin.label}
-                  muted={mutedPluginIds.has(plugin.id)}
-                  disabled={!preferences.enabled}
-                  onToggleMuted={handlePluginMutedChange}
-                />
-              ))
-            : null}
-        </View>
-      </SettingsSection>
+            {showEmptyPluginsRow ? (
+              <View style={[settingsStyles.row, settingsStyles.rowBorder]}>
+                <View style={settingsStyles.rowContent}>
+                  <Text style={settingsStyles.rowHint} testID="notifications-plugins-empty">
+                    {t("settings.notifications.plugins.empty")}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
+            {showPluginRows
+              ? plugins.map((plugin) => {
+                  const builtinNameKey = builtinNotificationPluginNameKey(plugin.id);
+                  return (
+                    <PluginSwitchRow
+                      key={plugin.id}
+                      pluginId={plugin.id}
+                      label={builtinNameKey ? t(builtinNameKey) : plugin.label}
+                      showId={builtinNameKey === null}
+                      muted={mutedPluginIds.has(plugin.id)}
+                      disabled={!preferences.enabled}
+                      onToggleMuted={handlePluginMutedChange}
+                    />
+                  );
+                })
+              : null}
+          </View>
+        </SettingsSection>
+      ) : null}
 
       <DesktopNotificationsSection />
     </View>
