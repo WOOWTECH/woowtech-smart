@@ -194,9 +194,18 @@ appId: ${APP_ID}
     when:
       platform: Android
     commands:
-      - tapOn:
-          text: "^(Tasks|任務|任務看板|看板)$"
-          optional: true
+      # The sidebar tap can land while the drawer is still settling; retry until the board shows.
+      - repeat:
+          times: 4
+          while:
+            notVisible: "^[0-9]+ ?(tasks|個任務)$"
+          commands:
+            - tapOn:
+                text: "^(Tasks|任務|任務看板|看板)$"
+                optional: true
+            - waitForAnimationToEnd:
+                timeout: 5000
+      - assertVisible: "^[0-9]+ ?(tasks|個任務)$"
       - waitForAnimationToEnd:
           timeout: 8000
       - takeScreenshot: 10-tasks
