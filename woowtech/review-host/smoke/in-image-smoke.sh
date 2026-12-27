@@ -37,7 +37,7 @@ fi
 # the npm registry (upstream Paseo's, without this fork's brand). A nested @getpaseo under a pack would be one.
 # 12/28 (review): look at every depth, not only $G/<pack>/node_modules/@getpaseo/* (a copy can also sit
 # under a dependency's own node_modules, e.g. $G/server/node_modules/<dep>/node_modules/@getpaseo/*).
-nested=$(find "$G" -mindepth 3 -type d -path '*/node_modules/@getpaseo/*' -prune -print 2>/dev/null | tr '\n' ' ')
+nested=$(find "$G" -mindepth 3 -type d -path "$G/*/node_modules/@getpaseo/*" -prune -print 2>/dev/null | tr '\n' ' ')
 [ -z "$nested" ] && ok "no nested @getpaseo copies at any depth (all from the packs)" || bad "nested @getpaseo copies (from the registry?): $nested"
 acp=$(cat /etc/review-acp-sdk-path 2>/dev/null)
 if [ -n "$acp" ] && [ -f "$acp" ]; then
