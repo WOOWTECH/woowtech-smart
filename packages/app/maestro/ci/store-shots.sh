@@ -29,10 +29,22 @@ android_status_bar() {
   adb shell "$b notifications -e visible false" >/dev/null
 }
 
+# Message times follow the device clock zone; pick a whole-hour zone where it is 9 a.m. now, so
+# they read close to the 9:41 status bar.
+morning_zone() {
+  local utc_hour offset
+  utc_hour=$((10#$(date -u +%H)))
+  offset=$(((9 - utc_hour + 24) % 24))
+  if ((offset > 14)); then offset=$((offset - 24)); fi
+  if ((offset >= 0)); then echo "Etc/GMT-$offset"; else echo "Etc/GMT+$((-offset))"; fi
+}
+
 ios_prepare() {
   local languages="$1" locale="$2"
   xcrun simctl spawn "$DEVICE_ID" defaults write "Apple Global Domain" AppleLanguages -array "$languages"
   xcrun simctl spawn "$DEVICE_ID" defaults write "Apple Global Domain" AppleLocale -string "$locale"
+  # The simulator takes the host's zone when it boots.
+  sudo -n ln -sf "/usr/share/zoneinfo/$(morning_zone)" /etc/localtime || true
   xcrun simctl shutdown "$DEVICE_ID" || true
   xcrun simctl boot "$DEVICE_ID"
   xcrun simctl bootstatus "$DEVICE_ID" -b >/dev/null
@@ -56,7 +68,17 @@ for lang in zh en; do
     adb shell cmd locale get-app-locales "$APP_ID" > "$EVIDENCE/app-locales.txt" 2>&1 || true
     adb shell pm grant "$APP_ID" android.permission.POST_NOTIFICATIONS || true
     android_status_bar || true
+    adb shell cmd alarm set-timezone "$(morning_zone)" || true
+    # A zh-TW app makes Gboard switch to Zhuyin, which swallows Maestro's typed host address.
+    # Without an IME the typed keys reach the field directly.
+    adb shell ime list -s > "$EVIDENCE/ime.txt" 2>&1 || true
+    if [[ "$lang" == zh ]]; then
+      for ime in $(adb shell ime list -s | tr -d '\r'); do adb shell ime disable "$ime" || true; done
+    else
+      adb shell ime reset || true
+    fi
   fi
+  date > "$EVIDENCE/clock.txt"
   if MAESTRO_FLOW=store-screenshots.yaml SEED_STORE_DEMO=1 STORE_LANG="$lang" \
     node --import tsx packages/app/maestro/ci/run-native.mjs "$platform"; then
     echo "store screenshots $lang: flow passed"
