@@ -26,7 +26,7 @@ android_status_bar() {
   adb shell "$b battery -e level 100 -e plugged false" >/dev/null
   # "fully true" drops the no-internet mark the emulator's Wi-Fi icon otherwise carries.
   adb shell "$b network -e wifi show -e level 4 -e fully true" >/dev/null
-  adb shell "$b network -e mobile show -e level 4 -e datatype none -e fully true" >/dev/null
+  adb shell "$b network -e mobile show -e level 4 -e datatype lte -e fully true" >/dev/null
   adb shell "$b notifications -e visible false" >/dev/null
 }
 

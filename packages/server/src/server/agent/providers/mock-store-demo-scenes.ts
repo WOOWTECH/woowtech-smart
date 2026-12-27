@@ -46,13 +46,12 @@ const SENSOR_DIFF = [
   "diff --git a/config/sensors.json b/config/sensors.json",
   "--- a/config/sensors.json",
   "+++ b/config/sensors.json",
-  "@@ -9,3 +9,7 @@",
+  "@@ -9,2 +9,6 @@",
   '     "bedroom-temp": { "type": "temperature" },',
   '+    "living-room": {',
   '+      "type": "climate",',
   '+      "metrics": ["temperature", "humidity"]',
   "+    },",
-  '     "front-door": { "type": "contact" }',
 ].join("\n");
 
 const TEST_OUTPUT = [
@@ -87,7 +86,6 @@ const COPY = {
       prompt: "加上客廳的溫濕度感測器",
       title: "新增客廳感測器",
       marker: ".*config/sensors.json.*",
-      intro: "需要修改 `config/sensors.json`：",
     },
     plan: {
       prompt: "先規劃新手上路文件給我看",
@@ -124,7 +122,6 @@ const COPY = {
       prompt: "Add a living room climate sensor",
       title: "Living room sensor",
       marker: ".*config/sensors.json.*",
-      intro: "I'll edit `config/sensors.json`:",
     },
     plan: {
       prompt: "Plan a getting started guide",
@@ -227,7 +224,9 @@ export function matchStoreDemoScript(promptText: string, turnId: string): StoreD
     }
     if (text === copy.permission.prompt) {
       return {
-        items: [message("intro", copy.permission.intro)],
+        // No intro line: the card title already says what changes, and the whole scene has to
+        // fit under the phone header together with the prompt.
+        items: [],
         permission: {
           name: "Edit",
           kind: "tool",
