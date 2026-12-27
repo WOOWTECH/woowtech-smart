@@ -77,16 +77,19 @@ if [ "$up" = 1 ]; then
   [ "$dver" = 0.18.1 ] && ok "daemon /api/status version $dver" || bad "daemon /api/status version '$dver' (want 0.18.1)"
   wcode=$(curl -s -o /dev/null -w '%{http_code}' -m 5 "http://$PORT/" 2>/dev/null)
   [ "$wcode" = 404 ] && ok "web UI GET / -> 404" || bad "web UI GET / -> '$wcode' (want 404)"
-  st=$(P daemon status --json 2>/dev/null)
+  st=$(P daemon status --json 2>/tmp/smoke-status.err)
   line=$(echo "$st" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const d=JSON.parse(s);const p=(d.providers||[]).find(x=>x.provider==="demo");console.log(p&&p.available?"demo-available":"demo-missing", d.relay&&d.relay.enabled?"relay-on":"relay-off")})' 2>/dev/null)
   a=${line%% *}; b=${line#* }
-  [ "$a" = demo-available ] && ok "Demo Agent provider available" || bad "Demo Agent provider: ${a:-unreadable}"
+  [ "$a" = demo-available ] && ok "Demo Agent provider available" || { bad "Demo Agent provider: ${a:-unreadable}"
+    # CI addition (diagnostics only): what the CLI said.
+    echo "$st" | head -c 1500 | sed 's/^/diag status-out /'; head -c 1500 /tmp/smoke-status.err | sed 's/^/diag status-err /'; }
   [ "$b" = relay-off ] && ok "relay off in the smoke daemon" || bad "relay not off in the smoke daemon (${b:-?})"
   # one live seed, as the entrypoint makes it
   seed_live() { # seed_live <folder> <title> <prompt>
     local dir=$1 title=$2 prompt=$3 id="" i st
     P project create "$dir" >/dev/null 2>&1 || true
-    P run -d --provider demo --title "$title" --cwd "$dir" "$prompt" >/dev/null 2>&1 || { bad "run '$title' failed"; return; }
+    P run -d --provider demo --title "$title" --cwd "$dir" "$prompt" >/tmp/smoke-run.out 2>&1 || { bad "run '$title' failed"
+      head -c 1500 /tmp/smoke-run.out | sed 's/^/diag run /'; return; } # CI addition: diag lines
     for i in $(seq 1 30); do
       id=$(P ls -a -g --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let r=JSON.parse(s);if(!Array.isArray(r))r=r.agents||[];for(const a of r)if((a.name??a.title)===process.argv[1])console.log(a.id)})' "$title" | head -1)
       if [ -n "$id" ]; then
@@ -110,6 +113,7 @@ if [ "$up" = 1 ]; then
     fi
   fi
 fi
+[ "$fails" = 0 ] || tail -c 3000 /tmp/smoke-daemon.log | sed 's/^/diag daemon /' # CI addition
 kill "$dpid" 2>/dev/null; wait "$dpid" 2>/dev/null
 [ "$fails" = 0 ] && echo "SMOKE PASS" || echo "SMOKE FAIL $fails"
 exit $((fails > 0))

@@ -203,7 +203,7 @@ jobs:
             --mount "type=bind,source=$HARNESS/smoke,target=/smoke,readonly" \
             -e EXPECT_BRAND="$BRAND" -e EXPECT_BRAND_NAME="$name" -e EXPECT_ACP="$EXPECT_ACP" \
             --entrypoint /bin/bash "$IMG" /smoke/in-image-smoke.sh > "$OUT/smoke.txt" 2>&1 || true
-          grep -v '^info ' "$OUT/smoke.txt"
+          grep -v "^info " "$OUT/smoke.txt"
           grep -q '^SMOKE PASS$' "$OUT/smoke.txt"
 
       - name: Boot through the image's ENTRYPOINT (stand-in entrypoint, no network)
