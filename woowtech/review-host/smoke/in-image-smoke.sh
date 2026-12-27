@@ -77,7 +77,15 @@ if [ "$up" = 1 ]; then
   [ "$dver" = 0.18.1 ] && ok "daemon /api/status version $dver" || bad "daemon /api/status version '$dver' (want 0.18.1)"
   wcode=$(curl -s -o /dev/null -w '%{http_code}' -m 5 "http://$PORT/" 2>/dev/null)
   [ "$wcode" = 404 ] && ok "web UI GET / -> 404" || bad "web UI GET / -> '$wcode' (want 404)"
-  st=$(P daemon status --json 2>/tmp/smoke-status.err)
+  # 12/28 fix: /api/health answers as soon as HTTP listens, but 0.18.1 refuses WebSocket clients (HTTP 503
+  # "Server not ready") until its plugins have started (bootstrap.ts: pluginRuntime.start() before
+  # beginAcceptingConnections()). The CLI talks WebSocket, so wait until `daemon status` connects.
+  ready=0
+  for _ in $(seq 1 60); do
+    st=$(P daemon status --json 2>/tmp/smoke-status.err) && { ready=1; break; }
+    sleep 2
+  done
+  [ "$ready" = 1 ] && ok "daemon accepts CLI connections" || bad "daemon never accepted CLI connections within 120 s"
   line=$(echo "$st" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const d=JSON.parse(s);const p=(d.providers||[]).find(x=>x.provider==="demo");console.log(p&&p.available?"demo-available":"demo-missing", d.relay&&d.relay.enabled?"relay-on":"relay-off")})' 2>/dev/null)
   a=${line%% *}; b=${line#* }
   [ "$a" = demo-available ] && ok "Demo Agent provider available" || { bad "Demo Agent provider: ${a:-unreadable}"

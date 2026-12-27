@@ -215,8 +215,15 @@ jobs:
             if docker exec review-boot curl -fsS -m 3 http://127.0.0.1:6767/api/health >/dev/null 2>&1; then up=1; break; fi
             sleep 2
           done
+          # The CLI speaks WebSocket, which 0.18.1 accepts only after its plugins started (503 before).
+          ready=DOWN
+          for _ in $(seq 1 60); do
+            if docker exec -u 1000 -e HOME=/home/paseo review-boot paseo daemon status --json --host 127.0.0.1:6767 > "$OUT/boot-status.json" 2>/dev/null; then ready=up; break; fi
+            sleep 2
+          done
           {
             echo "health: $([ "$up" = 1 ] && echo up || echo DOWN)"
+            echo "cli-ws: $ready $(node -e 'const j=require(process.argv[1]);const d=(j.providers||[]).find(p=>p.provider==="demo");console.log("demo="+(d&&d.available?"available":"missing")+" relay="+(j.relay&&j.relay.enabled?"on":"off")+" daemonVersion="+j.daemonVersion)' "$OUT/boot-status.json" 2>/dev/null)"
             echo "status: $(docker exec review-boot curl -fsS -m 3 http://127.0.0.1:6767/api/status | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log("version="+j.version)})')"
             echo "web-ui: $(docker exec review-boot curl -s -o /dev/null -w '%{http_code}' -m 3 http://127.0.0.1:6767/)"
             echo "cli: $(docker exec review-boot paseo --version)"
@@ -226,6 +233,7 @@ jobs:
           docker logs review-boot 2>&1 | tail -20 | sed 's/^/log  /' | tee -a "$OUT/boot.txt"
           docker rm -f review-boot >/dev/null
           grep -q '^health: up$' "$OUT/boot.txt"
+          grep -q '^cli-ws: up demo=available relay=off daemonVersion=0.18.1$' "$OUT/boot.txt"
           grep -q '^status: version=0.18.1$' "$OUT/boot.txt"
           grep -q '^web-ui: 404$' "$OUT/boot.txt"
           grep -q '^env: false false ' "$OUT/boot.txt"
