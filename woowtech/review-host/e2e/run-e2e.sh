@@ -202,6 +202,12 @@ if ok_so_far; then
   fi
 fi
 
+# What the host offers a new chat (diagnostics for the app's model picker).
+if ok_so_far; then
+  P provider ls --json > "$EVIDENCE/host-providers.json" 2>&1 || true
+  P provider models demo --json > "$EVIDENCE/host-provider-demo-models.json" 2>&1 || true
+fi
+
 # ---- 4. the pairing link (only into $SECRET) ----
 if ok_so_far; then
   if P daemon pair --json > "$SECRET/pair.json" 2>/dev/null && node - "$SECRET" "$SCHEME" <<'JS'

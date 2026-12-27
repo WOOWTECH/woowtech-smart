@@ -17,6 +17,14 @@ appId: ${APP_ID}
     visible:
       id: host-confirmation
     timeout: 90000
+# On a phone the sheet's details and the "other relay" warning (this relay is the runner's, not the
+# product's) can push Cancel/Connect below the fold: scroll the sheet until Connect shows.
+- scrollUntilVisible:
+    element:
+      id: host-confirmation-connect
+    direction: DOWN
+    timeout: 30000
+    centerElement: false
 - extendedWaitUntil:
     visible:
       id: host-confirmation-connect
