@@ -212,6 +212,9 @@ fi
 if ok_so_far; then
   P provider ls --json > "$EVIDENCE/host-providers.json" 2>&1 || true
   P provider models demo --json > "$EVIDENCE/host-provider-demo-models.json" 2>&1 || true
+  # The app preselects a host's only provider; the review hosts enable just the Demo Agent.
+  enabled=$(node -e 'const l=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(l.filter((p)=>p.enabled==="Enabled").map((p)=>p.provider).join(","))' "$EVIDENCE/host-providers.json" 2>/dev/null || echo "?")
+  if [ "$enabled" = demo ]; then step host-only-demo-enabled pass; else step host-only-demo-enabled fail "enabled: $enabled"; fi
 fi
 
 # ---- 4. the pairing link (only into $SECRET) ----

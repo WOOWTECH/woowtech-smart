@@ -1,6 +1,7 @@
 #!/bin/bash
 # STAND-IN for CI only: not the review hosts' entrypoint (no firewall, no seeds that wait).
-# It writes a throw-away config (every provider off except the stand-in Demo Agent), seeds the fake
+# It writes a throw-away config (every provider off except the stand-in Demo Agent, including 0.18.1's
+# built-in antigravity and muse, as the review hosts' upgrade does: RUNBOOK B), seeds the fake
 # project and runs the daemon as user paseo, so the workflows can check that the image boots through
 # its real ENTRYPOINT (tini -> this file) with the volume at /home/paseo.
 #   relay OFF (default): review-host-image-check.yml boots it with no network.
@@ -18,7 +19,7 @@ mkdir -p "$PASEO_HOME"
 if [ ! -f "$cfg" ]; then
   node - "$cfg" "$(cat /etc/review-acp-sdk-path)" "$relay" <<'JS'
 const [path, sdk, relay] = process.argv.slice(2);
-const providers = Object.fromEntries(["claude", "codex", "copilot", "opencode", "pi", "omp"].map((id) => [id, { enabled: false }]));
+const providers = Object.fromEntries(["claude", "codex", "copilot", "opencode", "pi", "omp", "antigravity", "muse"].map((id) => [id, { enabled: false }]));
 providers.demo = { extends: "acp", label: "Demo Agent", command: ["node", "/opt/review-demo/demo-agent.mjs"], env: { ACP_SDK: sdk }, params: { supportsMcpServers: false } };
 const daemon = relay
   ? { relay: { enabled: true, endpoint: relay, publicEndpoint: relay, useTls: false, publicUseTls: false } }
