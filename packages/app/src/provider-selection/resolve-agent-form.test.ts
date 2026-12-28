@@ -404,6 +404,70 @@ describe("resolveFormState", () => {
     expect(resolved.thinkingOptionId).toBe("");
   });
 
+  // woowtech: the App Review demo host offers only its Demo Agent.
+  it("preselects the only provider the host offers on first open, leaving the model to its default", () => {
+    const resolved = resolveFormState(
+      undefined,
+      {},
+      CODEX_MODELS,
+      INITIAL_USER_MODIFIED,
+      makeState().form,
+      codexProviderMap,
+    );
+
+    expect(resolved.provider).toBe("codex");
+    expect(resolved.modeId).toBe("auto");
+    // An empty model means "the provider's default": the composer submits gpt-5.3-codex.
+    expect(resolved.model).toBe("");
+  });
+
+  it("keeps a remembered provider over the host's only provider", () => {
+    const resolved = resolveFormState(
+      undefined,
+      { provider: "claude" },
+      null,
+      INITIAL_USER_MODIFIED,
+      makeState().form,
+      codexProviderMap,
+    );
+
+    expect(resolved.provider).toBe("claude");
+  });
+
+  it("does not preselect the only provider after the user cleared the selection", () => {
+    const resolved = resolveFormState(
+      undefined,
+      {},
+      CODEX_MODELS,
+      { ...INITIAL_USER_MODIFIED, provider: true },
+      makeState().form,
+      codexProviderMap,
+    );
+
+    expect(resolved.provider).toBeNull();
+  });
+
+  it("preselects the only provider through COMPLETE_RESOLUTION when it is still loading", () => {
+    const snapshotEntries: ProviderSnapshotEntry[] = [
+      { provider: "codex", enabled: true, status: "loading", models: [] },
+      { provider: "claude", enabled: false, status: "ready", models: [] },
+    ];
+    const next = resolveAgentForm(makeState(), {
+      type: "COMPLETE_RESOLUTION",
+      initialValues: undefined,
+      preferences: {},
+      providerModelsByProvider: makeProviderModelsByProvider([["codex", null]]),
+      allowedProviderMap: buildProviderDefinitionMapForStatuses({
+        snapshotEntries,
+        providerDefinitions: [TEST_CODEX_DEFINITION, TEST_CLAUDE_DEFINITION],
+        statuses: new Set(["ready", "loading"]),
+      }),
+    });
+
+    expect(next.form.provider).toBe("codex");
+    expect(next.resolution.status).toBe("completed");
+  });
+
   it("does not auto-select a model on fresh drafts without preferences", () => {
     const resolved = resolveFormState(
       undefined,
