@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   appendFile,
@@ -84,6 +84,9 @@ const FLOW_CHECKS = {
 const PUSH_CHECK = "FCM token registered with the host";
 // iOS: the check result.json lists once the system took a push `simctl push` sent the app.
 const SIMCTL_PUSH_CHECK = "simctl push notification received";
+// Waits between the banner screenshots (top level: the run awaits before later lines load),
+// the first right after the log shows the banner posted.
+const BANNER_SHOT_WAITS = [300, 400, 500, 700, 1000];
 // What the simulator's apsd logs when the host gives it no device certificate (an Apple VM).
 const APSD_CERTIFICATE_ERROR = "Could not get certificate from simulator";
 // What securityd logs for an app built without entitlements.
@@ -958,14 +961,22 @@ async function verifySimctlPush() {
   const day = `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}`;
   const time = `${pad(start.getHours())}:${pad(start.getMinutes())}:${pad(start.getSeconds())}`;
   const startText = `${day} ${time}`;
+  // Watch the system log live, so the screenshots are taken once SpringBoard posts the banner,
+  // not after a fixed wait the banner may not fit in.
+  const posted = watchNotificationPosting(deviceId);
+  await new Promise((resolve) => setTimeout(resolve, 1500));
   const sent = await execute("xcrun", ["simctl", "push", deviceId, appId, payloadFile], {
     timeout: 60_000,
   }).then(
     ({ stdout, stderr }) => ({ ok: true, output: `${stdout}${stderr}`.trim() }),
     (error) => ({ ok: false, output: `${error.stdout ?? ""}${error.stderr ?? ""}${error}`.trim() }),
   );
+  // Up to 10 s for the log to show the banner posted; without it the burst starts anyway.
+  const postedLine = sent.ok ? await posted.wait(10_000) : null;
+  posted.stop();
   const screenshots = [];
-  for (const [index, wait] of [1500, 1500].entries()) {
+  // A burst: the banner slides in over about half a second and stays a few seconds.
+  for (const [index, wait] of BANNER_SHOT_WAITS.entries()) {
     await new Promise((resolve) => setTimeout(resolve, wait));
     const file = path.join(evidence, `simctl-push-${index + 1}.png`);
     const taken = await execute("xcrun", ["simctl", "io", deviceId, "screenshot", file], {
@@ -1042,14 +1053,70 @@ async function verifySimctlPush() {
     systemLogLines: logLines.length,
     receivedLogLines: receivedLines.slice(0, 5).map((line) => line.replace(/^\S+ \S+\s+/, "")),
     bannerSeenIn,
+    // The live log line the screenshots waited for; null means they were taken on a timer.
+    shotsAfterPostingLog: postedLine ? postedLine.replace(/^\S+ \S+\s+/, "") : null,
     screenshots: screenshots.map((file) => path.relative(evidence, file)),
   };
   await writeFile(path.join(evidence, "simctl-push.json"), JSON.stringify(result, null, 2));
   await appendSummary([
     `### ios / ${process.env.WOOWTECH_BRAND ?? "woowtech"}: simctl push ${result.status}`,
-    `- system log lines for the app: ${result.systemLogLines}, receipt lines: ${receivedLines.length}; banner on screenshot: ${bannerSeenIn ?? "no"}`,
+    `- system log lines for the app: ${result.systemLogLines}, receipt lines: ${receivedLines.length}; banner on screenshot: ${bannerSeenIn ?? "no"} (of ${screenshots.length}, ${postedLine ? "after the posting log" : "on a timer"})`,
   ]);
   return result;
+}
+
+/**
+ * Streams the simulator's UserNotifications log for this app and resolves wait() with the first
+ * line saying the notification is posted or saved to show, or null after the timeout.
+ */
+function watchNotificationPosting(deviceId) {
+  const posting =
+    /Posting notification|Presenting notification|Saving notification \S+: YES \[ hasAlertContent: YES, shouldPresentAlert: YES/;
+  let found = null;
+  let notify = () => undefined;
+  let buffer = "";
+  const child = spawn(
+    "xcrun",
+    [
+      "simctl",
+      "spawn",
+      deviceId,
+      "log",
+      "stream",
+      "--style",
+      "compact",
+      "--predicate",
+      `subsystem BEGINSWITH "com.apple.UserNotifications" AND eventMessage CONTAINS "${appId}"`,
+    ],
+    { stdio: ["ignore", "pipe", "ignore"] },
+  );
+  child.on("error", () => undefined);
+  child.stdout.on("data", (chunk) => {
+    if (found) return;
+    buffer += chunk.toString();
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    const line = lines.find((entry) => entry.includes(appId) && posting.test(entry));
+    if (line) {
+      found = redact(line);
+      notify();
+    }
+  });
+  return {
+    wait: (timeoutMs) =>
+      found
+        ? Promise.resolve(found)
+        : new Promise((resolve) => {
+            const timer = setTimeout(() => resolve(found), timeoutMs);
+            notify = () => {
+              clearTimeout(timer);
+              resolve(found);
+            };
+          }),
+    stop: () => {
+      if (child.exitCode === null) child.kill("SIGTERM");
+    },
+  };
 }
 
 /** Appends lines to the job summary on GitHub, and does nothing elsewhere. */
