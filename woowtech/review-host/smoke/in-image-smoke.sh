@@ -90,6 +90,14 @@ if [ "$up" = 1 ]; then
     sleep 2
   done
   [ "$ready" = 1 ] && ok "daemon accepts CLI connections" || bad "daemon never accepted CLI connections within 120 s"
+  # CI addition (12/28 plugfix): built-in plugins start before the daemon accepts WebSocket clients, so their outcome is in
+  # the log by now. 0.18.1's npm pack once dropped Better Paseo's prepared entries (a copied .gitignore) and
+  # the daemon logged "Failed to start built-in plugin ... Could not resolve \"remend\"" (Tasks board gone).
+  pfail=$(grep -c 'Failed to start built-in plugin' /tmp/smoke-daemon.log 2>/dev/null); pfail=${pfail:-0}
+  [ "$pfail" = 0 ] && ok "daemon log has no 'Failed to start built-in plugin'" || { bad "daemon log: $pfail x 'Failed to start built-in plugin'"
+    grep -m3 'Failed to start built-in plugin' /tmp/smoke-daemon.log | head -c 1500 | sed 's/^/diag plugin /'; }
+  grep '"pluginId":"better-paseo"' /tmp/smoke-daemon.log 2>/dev/null | grep -q '"msg":"Loaded plugin"' \
+    && ok "Better Paseo built-in plugin loaded" || bad "Better Paseo never logged 'Loaded plugin'"
   line=$(echo "$st" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const d=JSON.parse(s);const p=(d.providers||[]).find(x=>x.provider==="demo");console.log(p&&p.available?"demo-available":"demo-missing", d.relay&&d.relay.enabled?"relay-on":"relay-off")})' 2>/dev/null)
   a=${line%% *}; b=${line#* }
   [ "$a" = demo-available ] && ok "Demo Agent provider available" || { bad "Demo Agent provider: ${a:-unreadable}"
