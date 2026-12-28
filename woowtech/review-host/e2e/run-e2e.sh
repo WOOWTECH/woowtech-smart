@@ -282,7 +282,8 @@ if ok_so_far; then
   else
     step apk-installed fail; cat "$EVIDENCE/adb-install.txt"
   fi
-  # The app reaches the relay (only the relay: no route to the host's 6767) through the emulator's loopback.
+  # The app pairs and talks to the host through the relay (daemon.log transport=relay is the proof),
+  # which it reaches through the emulator's loopback; it is never pointed at the host's 6767.
   timeout 15 adb reverse "tcp:$RELAY_PORT" "tcp:$RELAY_PORT" >/dev/null || step adb-reverse fail
   timeout 15 adb logcat -c || true
   # Kept from here on (Maestro floods the ring buffer); filtered and scrubbed into the evidence at the end.

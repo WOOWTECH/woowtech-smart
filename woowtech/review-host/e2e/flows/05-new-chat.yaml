@@ -1,5 +1,8 @@
-# review-host-app-e2e step 5: open a new chat in the same workspace, send one message and see the
-# Demo Agent's answer. CHAT_PROMPT starts with "ping": the stand-in replies "pong <prompt>".
+# review-host-app-e2e step 5: open a new chat in the same workspace and send one message WITHOUT
+# touching the model picker, as a first-time reviewer would, then see the Demo Agent's answer.
+# The host offers only the Demo Agent, so the app must preselect it (and its default model); the
+# send button has to be enabled with no model chosen by hand. CHAT_PROMPT starts with "ping": the
+# stand-in replies "pong <prompt>".
 # The native composer has no test id (composer-input is web only); Android exposes its placeholder.
 appId: ${APP_ID}
 ---
@@ -11,38 +14,17 @@ appId: ${APP_ID}
     visible:
       id: combined-model-selector
     timeout: 60000
-# A new chat starts with no model ("Select model"): pick the Demo Agent, as a reviewer would.
-# On a phone the picker opens on the agent controls (Model row); the provider list is one level down.
-- tapOn:
-    id: combined-model-selector
+# No hand-picked model: the trigger's label is "Select model (<model>)". With nothing chosen it reads
+# "Select model (Select model)"; the preselected Demo Agent shows its model ("Loading..." while the
+# host probes it, then "Default").
 - extendedWaitUntil:
     visible:
-      id: agent-controls-model
-    timeout: 30000
-- tapOn:
-    id: agent-controls-model
-- scrollUntilVisible:
-    element:
-      id: model-provider-demo
-    direction: DOWN
-    timeout: 30000
-    centerElement: false
-- tapOn:
-    id: model-provider-demo
-# The provider stays "loading" until the host has probed it; then its (default) model row shows.
-- extendedWaitUntil:
-    visible:
-      id: "model-row-demo-.*"
+      id: combined-model-selector
+      text: "Select model \\((?!Select model\\)|Loading).+\\)"
     timeout: 90000
-- tapOn:
-    id: "model-row-demo-.*"
-    index: 0
-- runFlow:
-    when:
-      visible:
-        id: agent-controls-model-sheet
-    commands:
-      - tapOn: "Close"
+- assertNotVisible:
+    id: combined-model-selector
+    text: "Select model \\(Select model\\)"
 - extendedWaitUntil:
     notVisible:
       id: composer-error
@@ -50,14 +32,21 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: "(Message agent.*|Message, @files, /commands)"
     timeout: 30000
-- takeScreenshot: 05-new-chat-demo-agent-selected
+- takeScreenshot: 05-new-chat-default-model-untouched
 - tapOn: "(Message agent.*|Message, @files, /commands)"
 - inputText: ${CHAT_PROMPT}
+# The send button must be usable without a hand-picked model (it waits while defaults load).
 - extendedWaitUntil:
-    visible: "Send message"
-    timeout: 15000
+    visible:
+      text: "Send message"
+      enabled: true
+    timeout: 90000
 - tapOn: "Send message"
 - extendedWaitUntil:
     visible: ".*pong ${CHAT_PROMPT}.*"
     timeout: 120000
+- extendedWaitUntil:
+    notVisible:
+      id: composer-error
+    timeout: 5000
 - takeScreenshot: 06-new-chat-agent-reply
