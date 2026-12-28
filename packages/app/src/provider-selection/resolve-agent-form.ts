@@ -276,16 +276,33 @@ export function buildProviderDefinitionMapForStatuses(args: {
   );
 }
 
+// woowtech: a host that offers exactly one provider (e.g. the App Review demo host, which runs
+// only its Demo Agent) gets it preselected, so a first-time user can send without opening the
+// model picker. The composer then submits that provider's default model. With two or more
+// providers nothing is guessed, as upstream does.
+function resolveSoleProvider(
+  allowedProviderMap: Map<AgentProvider, AgentProviderDefinition>,
+): AgentProvider | null {
+  if (allowedProviderMap.size !== 1) return null;
+  return allowedProviderMap.keys().next().value ?? null;
+}
+
 function resolveProvider(input: {
   currentProvider: AgentProvider | null;
   userModified: boolean;
   initialValues: FormInitialValues | undefined;
   preferences: FormPreferences | null;
+  allowedProviderMap: Map<AgentProvider, AgentProviderDefinition>;
 }): AgentProvider | null {
-  const { currentProvider, userModified, initialValues, preferences } = input;
+  const { currentProvider, userModified, initialValues, preferences, allowedProviderMap } = input;
   // Discovery readiness does not change the user's saved or explicit choice.
   if (userModified) return currentProvider;
-  return initialValues?.provider ?? preferences?.provider ?? currentProvider;
+  return (
+    initialValues?.provider ??
+    preferences?.provider ??
+    currentProvider ??
+    resolveSoleProvider(allowedProviderMap)
+  );
 }
 
 function resolveModeId(input: {
@@ -390,6 +407,7 @@ export function resolveFormState(
     userModified: userModified.provider,
     initialValues,
     preferences,
+    allowedProviderMap,
   });
 
   const providerDef = result.provider ? allowedProviderMap.get(result.provider) : undefined;
