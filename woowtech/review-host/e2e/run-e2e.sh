@@ -176,6 +176,23 @@ if ok_so_far; then
   fi
 fi
 
+# ---- 2b. Better Paseo, the built-in plugin, is in the installed server and starts (PR #60) ----
+# npm pack used to drop its prepared entries; the daemon then logged "Failed to start built-in
+# plugin ... Could not resolve "remend"". Both the files and a clean daemon.log are required.
+if ok_so_far; then
+  bp=$(docker exec review-e2e sh -c 'find / -xdev -path "*/builtin-plugins/better-paseo/server/builtin.js" -print 2>/dev/null | head -1')
+  sleep 10
+  docker exec review-e2e cat /home/paseo/.paseo/daemon.log > "$EVIDENCE/daemon-boot.log" 2>/dev/null || true
+  bp_err=$(grep -c "Failed to start built-in plugin" "$EVIDENCE/daemon-boot.log" 2>/dev/null || true)
+  echo "better-paseo builtin.js=${bp:-missing} start-errors=${bp_err:-0}" | tee "$EVIDENCE/better-paseo.txt"
+  if [ -n "$bp" ] && [ "${bp_err:-0}" = 0 ] && [ -s "$EVIDENCE/daemon-boot.log" ]; then
+    step better-paseo-loaded pass "prepared entries installed, no built-in plugin start error"
+  else
+    step better-paseo-loaded fail "builtin.js=${bp:-missing} start-errors=${bp_err:-0}"
+    grep -m3 "built-in plugin" "$EVIDENCE/daemon-boot.log" 2>/dev/null || true
+  fi
+fi
+
 # ---- 3. the seeded chat(s), as the hosts' entrypoint starts them, wait for approval ----
 seed_live() { # seed_live <step> <folder> <title> <prompt>; prints the agent id on fd 3
   local name=$1 dir=$2 title=$3 prompt=$4 id="" n
@@ -323,8 +340,8 @@ if ok_so_far; then
   if maestro_step 05-new-chat.yaml -e "CHAT_PROMPT=$CHAT_PROMPT"; then step app-new-chat-reply pass "pong $CHAT_PROMPT"; else step app-new-chat-reply fail; fi
 fi
 if ! ok_so_far; then
-  all="relay-up host-boot seed-waiting pairing-link emulator-boot apk-installed app-welcome pair app-seed-waiting app-approve-reply app-new-chat-reply"
-  [ "$BRAND" = apporo ] && all="relay-up host-boot seed-waiting site-seed-waiting pairing-link emulator-boot apk-installed app-welcome pair app-seed-waiting app-approve-reply app-new-chat-reply"
+  all="relay-up host-boot better-paseo-loaded seed-waiting pairing-link emulator-boot apk-installed app-welcome pair app-seed-waiting app-approve-reply app-new-chat-reply"
+  [ "$BRAND" = apporo ] && all="relay-up host-boot better-paseo-loaded seed-waiting site-seed-waiting pairing-link emulator-boot apk-installed app-welcome pair app-seed-waiting app-approve-reply app-new-chat-reply"
   todo=(); for s in $all; do grep -q "^$s	" "$STEPS" || todo+=("$s"); done
   [ ${#todo[@]} -gt 0 ] && skip_rest "${todo[@]}"
   exit 1
