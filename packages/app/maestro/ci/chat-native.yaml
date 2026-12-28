@@ -43,15 +43,19 @@ appId: ${APP_ID}
     timeout: 60000
 - takeScreenshot: chat-connected
 - openLink: ${AGENT_URL}
-# iOS asks "Open in ...?" for the link, sometimes only after tapOn's own wait has passed; wait for
-# the question first (Android never asks, so this is optional).
-- extendedWaitUntil:
-    visible: "Open in .*"
-    timeout: 15000
-    optional: true
-- tapOn:
-    text: Open
-    optional: true
+# iOS asks "Open in ...?" for the link, sometimes only after tapOn's own wait has passed; wait up
+# to 30 s for the question first. Android never asks, so it skips this and does not wait.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: "Open in .*"
+          timeout: 30000
+          optional: true
+      - tapOn:
+          text: Open
+          optional: true
 # The native composer has no test id (composer-input is web only). Android exposes its placeholder,
 # iOS only its accessibility label ("Message agent..."); match either.
 - extendedWaitUntil:
@@ -79,15 +83,19 @@ appId: ${APP_ID}
 - launchApp:
     clearState: false
 - openLink: ${AGENT_URL}
-# iOS asks "Open in ...?" for the link, sometimes only after tapOn's own wait has passed; wait for
-# the question first (Android never asks, so this is optional).
-- extendedWaitUntil:
-    visible: "Open in .*"
-    timeout: 15000
-    optional: true
-- tapOn:
-    text: Open
-    optional: true
+# iOS asks "Open in ...?" for the link, sometimes only after tapOn's own wait has passed; wait up
+# to 30 s for the question first. Android never asks, so it skips this and does not wait.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: "Open in .*"
+          timeout: 30000
+          optional: true
+      - tapOn:
+          text: Open
+          optional: true
 - extendedWaitUntil:
     visible: ${CHAT_PROMPT}
     timeout: 60000
