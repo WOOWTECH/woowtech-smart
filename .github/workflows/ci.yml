@@ -213,6 +213,13 @@ jobs:
           npm pack --dry-run --ignore-scripts --workspace=@getpaseo/client
           npm pack --dry-run --ignore-scripts --workspace=@getpaseo/server
 
+      # woowtech smart: npm pack applies ignore files under "files"; a plugin .gitignore copied into
+      # dist/server/builtin-plugins dropped Better Paseo's prepared entries from the tarball, so the
+      # installed daemon could not start it (Could not resolve "remend"). Pack, unpack into an empty
+      # directory and compile every built-in plugin there with the daemon's compiler.
+      - name: Check built-in plugins compile from the packed server
+        run: node scripts/check-server-pack-builtins.mjs
+
       # woowtech smart: the brand guards again with Apporo smart applied, the way its release tree
       # builds (woowtech/README.md section 30). The fork guards above run on woowtech and cannot see
       # a woowtech name written into shared code; this step fails on it. It also runs the mobile
