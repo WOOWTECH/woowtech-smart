@@ -48,12 +48,17 @@ scrub_and_check() {
   grep -rIl . "$EVIDENCE" 2>/dev/null | while read -r f; do
     PAYLOAD="$payload" perl -pi -e 's/((?:#|%23)(?:offer|connect)=)[A-Za-z0-9_%.~+\/=-]+/$1<masked>/g; if (length $ENV{PAYLOAD}) { s/\Q$ENV{PAYLOAD}\E/<masked>/g }' "$f"
   done
+  # The scrubber's own check: a made-up payload in both forms must come out masked.
+  local selftest=fail
+  [ "$(printf 'a #offer=AbC123_-xyzXYZ0987654321 b %%23connect=QWE_rty-1234567890 c\n' | perl -pe 's/((?:#|%23)(?:offer|connect)=)[A-Za-z0-9_%.~+\/=-]+/$1<masked>/g')" = 'a #offer=<masked> b %23connect=<masked> c' ] && selftest=pass
   local leaks=0
+  [ "$selftest" = pass ] || leaks=1
   if grep -rIlE '(#|%23)(offer|connect)=[A-Za-z0-9_-]{8,}' "$EVIDENCE" >/dev/null 2>&1; then leaks=1; fi
   if [ -n "$payload" ] && grep -rIlF -- "$payload" "$EVIDENCE" >/dev/null 2>&1; then leaks=1; fi
   # The pairing step's pictures and hierarchies would show the confirmation sheet: never kept.
   local pair_pngs; pair_pngs=$(find "$EVIDENCE/steps/02-pair" -type f \( -name '*.png' -o -name '*hierarchy*' \) 2>/dev/null | wc -l)
   {
+    echo "scrubber self-test (made-up #offer= / %23connect= payloads masked): $selftest"
     echo "text files scanned: $(grep -rIl . "$EVIDENCE" 2>/dev/null | wc -l)"
     echo "files still holding an offer/connect payload or the link: $([ "$leaks" = 0 ] && echo none || echo FOUND)"
     echo "pictures or hierarchies kept from the pairing step: $pair_pngs"
