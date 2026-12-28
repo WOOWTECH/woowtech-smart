@@ -43,6 +43,12 @@ appId: ${APP_ID}
     timeout: 60000
 - takeScreenshot: chat-connected
 - openLink: ${AGENT_URL}
+# iOS asks "Open in ...?" for the link, sometimes only after tapOn's own wait has passed; wait for
+# the question first (Android never asks, so this is optional).
+- extendedWaitUntil:
+    visible: "Open in .*"
+    timeout: 15000
+    optional: true
 - tapOn:
     text: Open
     optional: true
@@ -73,6 +79,12 @@ appId: ${APP_ID}
 - launchApp:
     clearState: false
 - openLink: ${AGENT_URL}
+# iOS asks "Open in ...?" for the link, sometimes only after tapOn's own wait has passed; wait for
+# the question first (Android never asks, so this is optional).
+- extendedWaitUntil:
+    visible: "Open in .*"
+    timeout: 15000
+    optional: true
 - tapOn:
     text: Open
     optional: true
