@@ -336,6 +336,24 @@ test("typecheck runs the woowtech fork guards after building the server stack", 
   assert.deepEqual(guards[0].keys, ["name", "run"]);
 });
 
+// woowtech smart: Better Paseo's prepared entries must survive npm pack of @getpaseo/server
+// (scripts/check-server-pack-builtins.mjs). It reads the server stack's dist, so it runs after the
+// build, and it must fail the job.
+test("typecheck compiles the built-in plugins from the packed server after the build", () => {
+  const typecheck = jobBlocks(readFileSync(ciWorkflowPath, "utf8")).get("typecheck") ?? [];
+  const steps = jobSteps(typecheck);
+  const names = steps.map(({ name }) => name);
+  const checks = steps.filter(({ run }) => run === "node scripts/check-server-pack-builtins.mjs");
+
+  assert.equal(
+    checks.length,
+    1,
+    "typecheck has no step that runs the packed built-in plugin check",
+  );
+  assert.ok(names.indexOf("Build server stack") < steps.indexOf(checks[0]));
+  assert.deepEqual(checks[0].keys, ["name", "run"]);
+});
+
 // woowtech smart: the brand guards again with Apporo smart applied (woowtech/README.md section 30).
 // The repository builds woowtech, so the step above cannot see a woowtech name written into shared
 // code; only this one fails on it before it reaches Apporo's release tree. The mobile guards that

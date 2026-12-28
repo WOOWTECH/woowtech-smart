@@ -12,6 +12,11 @@ import { useHostBadges } from "@/hosts/use-host-badges";
  * badge is closed. It still follows the host's own badge setting, so a purely local setup stays
  * quiet. A project name that only repeats the workspace name is dropped on wide, where the two sit
  * side by side, and kept on compact, where the line exists for the host anyway.
+ *
+ * On a phone the project name alone can fill the line, and the badge (built to yield first)
+ * would shrink to its glyph and a letter or two. Here the host is the point of the line, so the
+ * badge sits in a slot that keeps its full width up to 60% of the row; only a longer name
+ * truncates, with an ellipsis, and the project gives up the space instead.
  */
 export function WorkspaceHeaderProjectRow({
   subtitle,
@@ -36,7 +41,11 @@ export function WorkspaceHeaderProjectRow({
         </Text>
       ) : null}
       {showProject && hostBadge ? <Text style={styles.separator}>·</Text> : null}
-      {hostBadge ? <HostBadge badge={hostBadge} /> : null}
+      {hostBadge ? (
+        <View testID="workspace-header-host" style={styles.host}>
+          <HostBadge badge={hostBadge} />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -64,5 +73,10 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.colors.foregroundExtraMuted,
     fontSize: theme.fontSize.sm,
     flexShrink: 0,
+  },
+  host: {
+    flexShrink: 0,
+    maxWidth: "60%",
+    minWidth: 0,
   },
 }));
