@@ -898,7 +898,11 @@ async function verifyPushRegistration(plan) {
     platform === "ios" &&
     result.required &&
     result.status !== "registered" &&
-    result.deviceLog.apsdCertificateErrors > 0
+    result.deviceLog.apsdCertificateErrors > 0 &&
+    // Only the runner may be the cause: the app carried its entitlements and was allowed to notify.
+    result.deviceLog.missingEntitlements === 0 &&
+    result.deviceLog.missingApsEnvironment === 0 &&
+    result.deviceLog.notificationPermission === "approved"
   ) {
     result.required = false;
     result.waived = "runner-apns-unavailable";
@@ -995,8 +999,10 @@ async function verifySimctlPush() {
     .filter((line) => line.includes(appId))
     .map(redact);
   await writeFile(path.join(evidence, "simctl-push-log.txt"), `${logLines.join("\n")}\n`);
-  const receipt =
-    /Received (remote|incoming)? ?(push|notification)|Saving notification|Deliver(ing|ed)? (push|notification|user visible)|Adding notification/i;
+  // Only SpringBoard saving the notification to be shown counts. "Adding notification request"
+  // (CoreSimulatorBridge logs it for any installed app) and "Saving notification <id>: NO" (no
+  // permission) also appear when nothing is shown, so they would make this check always pass.
+  const receipt = /Saving notification \S+: YES \[ hasAlertContent: YES, shouldPresentAlert: YES/;
   const receivedLines = logLines.filter((line) => receipt.test(line));
   let bannerSeenIn = null;
   const moduleCache = await mkdtemp(path.join(tmpdir(), "push-ocr-"));
