@@ -954,7 +954,9 @@ async function verifySimctlPush() {
   await execute("xcrun", ["simctl", "launch", deviceId, "com.apple.Preferences"], {
     timeout: 60_000,
   });
-  await new Promise((resolve) => setTimeout(resolve, 3000));
+  // The iPad simulator can take several seconds to bring Settings forward; a push that arrives
+  // while the app is still in front goes to willPresentNotification, which shows no banner.
+  await new Promise((resolve) => setTimeout(resolve, 8000));
   // log show --start reads the simulator's local time, which is the runner's.
   const start = new Date(Date.now() - 1000);
   const pad = (value) => String(value).padStart(2, "0");
@@ -1053,6 +1055,8 @@ async function verifySimctlPush() {
     systemLogLines: logLines.length,
     receivedLogLines: receivedLines.slice(0, 5).map((line) => line.replace(/^\S+ \S+\s+/, "")),
     bannerSeenIn,
+    // True when the app was still in front at the push (no banner is expected then).
+    appInForeground: logLines.some((line) => line.includes("willPresentNotification")),
     // The live log line the screenshots waited for; null means they were taken on a timer.
     shotsAfterPostingLog: postedLine ? postedLine.replace(/^\S+ \S+\s+/, "") : null,
     screenshots: screenshots.map((file) => path.relative(evidence, file)),
@@ -1060,7 +1064,7 @@ async function verifySimctlPush() {
   await writeFile(path.join(evidence, "simctl-push.json"), JSON.stringify(result, null, 2));
   await appendSummary([
     `### ios / ${process.env.WOOWTECH_BRAND ?? "woowtech"}: simctl push ${result.status}`,
-    `- system log lines for the app: ${result.systemLogLines}, receipt lines: ${receivedLines.length}; banner on screenshot: ${bannerSeenIn ?? "no"} (of ${screenshots.length}, ${postedLine ? "after the posting log" : "on a timer"})`,
+    `- system log lines for the app: ${result.systemLogLines}, receipt lines: ${receivedLines.length}; banner on screenshot: ${bannerSeenIn ?? "no"} (of ${screenshots.length}, ${postedLine ? "after the posting log" : "on a timer"}${result.appInForeground ? ", app still in front" : ""})`,
   ]);
   return result;
 }
