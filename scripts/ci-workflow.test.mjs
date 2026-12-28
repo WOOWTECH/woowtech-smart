@@ -327,6 +327,12 @@ test("typecheck runs the woowtech fork guards after building the server stack", 
 
   assert.equal(guards.length, 1, `typecheck has no step that runs: ${FORK_GUARD_COMMAND}`);
   const guardIndex = steps.indexOf(guards[0]);
+  // indexOf returns -1 for a missing or renamed step, which would satisfy the order checks below.
+  assert.ok(
+    names.indexOf("Install dependencies") >= 0,
+    "typecheck has no Install dependencies step",
+  );
+  assert.ok(names.indexOf("Build server stack") >= 0, "typecheck has no Build server stack step");
   assert.ok(names.indexOf("Install dependencies") < names.indexOf("Build server stack"));
   assert.ok(
     names.indexOf("Build server stack") < guardIndex,
@@ -350,6 +356,8 @@ test("typecheck compiles the built-in plugins from the packed server after the b
     1,
     "typecheck has no step that runs the packed built-in plugin check",
   );
+  // indexOf returns -1 for a missing or renamed step, which would satisfy the order check below.
+  assert.ok(names.indexOf("Build server stack") >= 0, "typecheck has no Build server stack step");
   assert.ok(names.indexOf("Build server stack") < steps.indexOf(checks[0]));
   assert.deepEqual(checks[0].keys, ["name", "run"]);
 });
